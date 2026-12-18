@@ -130,4 +130,22 @@ import Testing
         let entries = AntigravityWatcher.recentEntries(file)
         #expect(AntigravityWatcher.activeBackgroundTasks(in: entries) == ["conv-utf8/task-9"])
     }
+
+    @Test func latestPromptExtractsUserRequestTag() {
+        let entries: [[String: Any]] = [
+            [
+                "source": "USER_EXPLICIT",
+                "type": "USER_INPUT",
+                "status": "DONE",
+                "content": "<USER_REQUEST>\n先帮我看看\nPR 要求\n</USER_REQUEST>\n<ADDITIONAL_METADATA>ignored</ADDITIONAL_METADATA>",
+            ],
+            [
+                "source": "MODEL",
+                "type": "PLANNER_RESPONSE",
+                "status": "DONE",
+                "content": "ok",
+            ],
+        ]
+        #expect(AntigravityWatcher.latestPrompt(in: entries) == "先帮我看看 PR 要求")
+    }
 }

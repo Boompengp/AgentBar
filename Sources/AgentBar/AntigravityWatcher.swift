@@ -41,6 +41,8 @@ final class AntigravityWatcher {
     /// conversation id -> workspace path, rebuilt when history.jsonl changes.
     private var workspaces: [String: String] = [:]
     private var historyStamp: Date?
+    /// conversation id -> latest user request summary extracted from its transcript.
+    private var prompts: [String: String] = [:]
     /// conversation id -> hosting `agy` process, resolved once per session.
     private var hosts: [String: (pid: Int32, term: String)] = [:]
     private var resolving: Set<String> = []
@@ -86,6 +88,11 @@ final class AntigravityWatcher {
                 let entries = Self.recentEntries(transcript)
                 let last = entries.last
                 let hasBackground = !Self.activeBackgroundTasks(in: entries).isEmpty
+                if let p = Self.latestPrompt(in: entries) {
+                    prompts[id] = p
+                } else if prompts[id] == nil, let p = Self.firstPrompt(in: transcript) {
+                    prompts[id] = p
+                }
                 if age < 6 {
                     // Live turn. A final MODEL …_RESPONSE without tool_calls means the
                     // agent has answered — flip to done immediately, unless a background
@@ -176,6 +183,52 @@ final class AntigravityWatcher {
     }
 
     private static let transcriptTailBytes: UInt64 = 131_072
+    private static let transcriptHeadBytes: Int = 16_384
+
+    static func extractUserRequest(from content: String) -> String? {
+        let body: Substring
+        if let start = content.range(of: "<USER_REQUEST>"),
+           let end = content.range(of: "</USER_REQUEST>", range: start.upperBound..<content.endIndex) {
+            body = content[start.upperBound..<end.lowerBound]
+        } else {
+            body = content[...]
+        }
+        let collapsed = body
+            .components(separatedBy: .whitespacesAndNewlines)
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+        guard !collapsed.isEmpty else { return nil }
+        return String(collapsed.prefix(140))
+    }
+
+    static func latestPrompt(in entries: [[String: Any]]) -> String? {
+        for entry in entries.reversed() {
+            guard entry["type"] as? String == "USER_INPUT",
+                  entry["source"] as? String == "USER_EXPLICIT",
+                  let content = entry["content"] as? String,
+                  let prompt = extractUserRequest(from: content)
+            else { continue }
+            return prompt
+        }
+        return nil
+    }
+
+    static func firstPrompt(in url: URL) -> String? {
+        guard let fh = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? fh.close() }
+        guard let data = try? fh.read(upToCount: transcriptHeadBytes), !data.isEmpty else { return nil }
+        let text = String(decoding: data, as: UTF8.self)
+        for line in text.split(separator: "\n", omittingEmptySubsequences: true) {
+            guard let o = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any],
+                  o["type"] as? String == "USER_INPUT",
+                  o["source"] as? String == "USER_EXPLICIT",
+                  let content = o["content"] as? String,
+                  let prompt = extractUserRequest(from: content)
+            else { continue }
+            return prompt
+        }
+        return nil
+    }
 
     static func recentEntries(_ url: URL) -> [[String: Any]] {
         guard let fh = try? FileHandle(forReadingFrom: url) else { return [] }
@@ -270,6 +323,7 @@ final class AntigravityWatcher {
         o["state"] = state
         o["started"] = true
         if let label { o["label"] = label }
+        if let prompt = prompts[id], !prompt.isEmpty { o["prompt"] = prompt }
         // Set once; elapsed in the frontends depends on it never moving.
         if o["started_at"] == nil { o["started_at"] = Int(ts) }
         o["ts"] = Int(ts)
