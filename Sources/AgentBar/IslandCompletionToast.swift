@@ -2,25 +2,25 @@ import Cocoa
 
 /// Floating completion toast bubbles hanging right below the island pill.
 /// Appears whenever a working session finishes (`thinking`/`tool` → `done`),
-/// lets the user click directly to jump to the session's GUI app or terminal,
-/// and stays out of the way whenever the main island expands.
+/// stays visible until clicked or dismissed, arranges multiple sessions in a
+/// non-overlapping grid below the island, and stays out of the way whenever
+/// the main island expands.
 final class IslandCompletionToastController {
     private struct Entry {
         let id: String
         let session: Session
         let panel: CompletionBubblePanel
         let view: CompletionBubbleView
-        var dismissWork: DispatchWorkItem?
-        var hovered = false
     }
 
     private var entries: [Entry] = []
     private var suppressed = false
-    private let maxVisible = 3
+    private var lastAnchorBottomY: CGFloat?
     private let bubbleWidth: CGFloat = 316
     private let bubbleHeight: CGFloat = 54
+    private let horizontalGap: CGFloat = 8
     private let verticalGap: CGFloat = 8
-    private let autoDismissSeconds: TimeInterval = 8.0
+    private let screenPadding: CGFloat = 16
 
     var onSelect: ((Session) -> Void)?
 
@@ -36,13 +36,12 @@ final class IslandCompletionToastController {
 
     func show(session: Session, anchorBottomY: CGFloat? = nil) {
         guard Self.enabled, let screen = IslandGeometry.screen else { return }
+        if let anchorBottomY { lastAnchorBottomY = anchorBottomY }
+        let resolvedAnchor = anchorBottomY ?? lastAnchorBottomY
 
         // Replace any existing bubble for the same session.
         if let existingIdx = entries.firstIndex(where: { $0.id == session.id }) {
             remove(at: existingIdx, animated: false)
-        }
-        while entries.count >= maxVisible {
-            remove(at: 0, animated: false)
         }
 
         let panel = CompletionBubblePanel(width: bubbleWidth, height: bubbleHeight)
@@ -56,17 +55,13 @@ final class IslandCompletionToastController {
         view.onClose = { [weak self] in
             self?.dismiss(id: session.id, animated: true)
         }
-        view.onHover = { [weak self] inside in
-            self?.setHovered(inside, id: session.id)
-        }
         panel.contentView = view
 
         let entry = Entry(id: session.id, session: session, panel: panel, view: view)
         entries.append(entry)
-        scheduleDismiss(id: session.id, after: autoDismissSeconds)
 
         if !suppressed {
-            let targetFrame = frameForIndex(entries.count - 1, on: screen, anchorBottomY: anchorBottomY)
+            let targetFrame = frameForIndex(entries.count - 1, total: entries.count, on: screen, anchorBottomY: resolvedAnchor)
             var startFrame = targetFrame
             startFrame.origin.y += 10
             panel.setFrame(startFrame, display: false)
@@ -79,7 +74,7 @@ final class IslandCompletionToastController {
                 panel.animator().alphaValue = 1
                 panel.animator().setFrame(targetFrame, display: true)
             }
-            relayout(on: screen, anchorBottomY: anchorBottomY, animated: true)
+            relayout(on: screen, anchorBottomY: resolvedAnchor, animated: true)
         }
 
         if Self.soundEnabled {
@@ -91,6 +86,7 @@ final class IslandCompletionToastController {
     }
 
     func setSuppressed(_ suppress: Bool, anchorBottomY: CGFloat? = nil) {
+        if let anchorBottomY { lastAnchorBottomY = anchorBottomY }
         guard suppress != suppressed else { return }
         suppressed = suppress
         if suppress {
@@ -98,8 +94,9 @@ final class IslandCompletionToastController {
                 entry.panel.orderOut(nil)
             }
         } else if let screen = IslandGeometry.screen {
+            let resolvedAnchor = anchorBottomY ?? lastAnchorBottomY
             for (i, entry) in entries.enumerated() {
-                let target = frameForIndex(i, on: screen, anchorBottomY: anchorBottomY)
+                let target = frameForIndex(i, total: entries.count, on: screen, anchorBottomY: resolvedAnchor)
                 entry.panel.setFrame(target, display: true)
                 entry.panel.alphaValue = 1
                 entry.panel.orderFront(nil)
@@ -108,50 +105,28 @@ final class IslandCompletionToastController {
     }
 
     func reposition(anchorBottomY: CGFloat? = nil) {
+        if let anchorBottomY { lastAnchorBottomY = anchorBottomY }
         guard !suppressed, !entries.isEmpty, let screen = IslandGeometry.screen else { return }
-        relayout(on: screen, anchorBottomY: anchorBottomY, animated: false)
+        relayout(on: screen, anchorBottomY: anchorBottomY ?? lastAnchorBottomY, animated: false)
     }
 
     func dismissAll() {
         for entry in entries {
-            entry.dismissWork?.cancel()
             entry.panel.orderOut(nil)
         }
         entries.removeAll()
-    }
-
-    private func setHovered(_ inside: Bool, id: String) {
-        guard let idx = entries.firstIndex(where: { $0.id == id }) else { return }
-        entries[idx].hovered = inside
-        if inside {
-            entries[idx].dismissWork?.cancel()
-            entries[idx].dismissWork = nil
-        } else {
-            scheduleDismiss(id: id, after: 3.0)
-        }
-    }
-
-    private func scheduleDismiss(id: String, after delay: TimeInterval) {
-        guard let idx = entries.firstIndex(where: { $0.id == id }) else { return }
-        entries[idx].dismissWork?.cancel()
-        let work = DispatchWorkItem { [weak self] in
-            self?.dismiss(id: id, animated: true)
-        }
-        entries[idx].dismissWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
     private func dismiss(id: String, animated: Bool) {
         guard let idx = entries.firstIndex(where: { $0.id == id }) else { return }
         remove(at: idx, animated: animated)
         if !suppressed, let screen = IslandGeometry.screen {
-            relayout(on: screen, anchorBottomY: nil, animated: true)
+            relayout(on: screen, anchorBottomY: lastAnchorBottomY, animated: true)
         }
     }
 
     private func remove(at idx: Int, animated: Bool) {
         let entry = entries.remove(at: idx)
-        entry.dismissWork?.cancel()
         let panel = entry.panel
         panel.ignoresMouseEvents = true
         guard animated, panel.isVisible else {
@@ -173,8 +148,9 @@ final class IslandCompletionToastController {
     }
 
     private func relayout(on screen: NSScreen, anchorBottomY: CGFloat?, animated: Bool) {
+        let total = entries.count
         for (i, entry) in entries.enumerated() {
-            let target = frameForIndex(i, on: screen, anchorBottomY: anchorBottomY)
+            let target = frameForIndex(i, total: total, on: screen, anchorBottomY: anchorBottomY)
             if animated {
                 NSAnimationContext.runAnimationGroup { ctx in
                     ctx.duration = 0.20
@@ -188,11 +164,24 @@ final class IslandCompletionToastController {
         }
     }
 
-    private func frameForIndex(_ index: Int, on screen: NSScreen, anchorBottomY: CGFloat?) -> NSRect {
-        let centerX = IslandGeometry.notch(on: screen)?.midX ?? screen.frame.midX
+    private func frameForIndex(_ index: Int, total: Int, on screen: NSScreen, anchorBottomY: CGFloat?) -> NSRect {
+        let visible = screen.visibleFrame
+        let usableWidth = max(bubbleWidth, visible.width - screenPadding * 2)
+        let maxCols = max(1, Int((usableWidth + horizontalGap) / (bubbleWidth + horizontalGap)))
+        let row = index / maxCols
+        let col = index % maxCols
+        let itemsInRow = min(maxCols, max(1, total - row * maxCols))
+        let rowWidth = CGFloat(itemsInRow) * bubbleWidth + CGFloat(max(0, itemsInRow - 1)) * horizontalGap
+
+        let centerX = IslandGeometry.notch(on: screen)?.midX ?? visible.midX
+        let minStartX = visible.minX + screenPadding
+        let maxStartX = max(minStartX, visible.maxX - screenPadding - rowWidth)
+        let startX = min(max(centerX - rowWidth / 2, minStartX), maxStartX)
+
         let pillBottom = anchorBottomY ?? (screen.frame.maxY - IslandGeometry.barHeight(on: screen) - IslandController.pillHeight)
-        let y = pillBottom - verticalGap - bubbleHeight - CGFloat(index) * (bubbleHeight + verticalGap)
-        return NSRect(x: (centerX - bubbleWidth / 2).rounded(),
+        let x = startX + CGFloat(col) * (bubbleWidth + horizontalGap)
+        let y = pillBottom - verticalGap - bubbleHeight - CGFloat(row) * (bubbleHeight + verticalGap)
+        return NSRect(x: x.rounded(),
                       y: y.rounded(),
                       width: bubbleWidth,
                       height: bubbleHeight)
