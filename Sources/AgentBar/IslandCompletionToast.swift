@@ -233,9 +233,17 @@ private final class CompletionBubbleView: NSView {
         iconView.imageScaling = .scaleProportionallyUpOrDown
         iconView.translatesAutoresizingMaskIntoConstraints = false
 
-        let who = session.project.isEmpty
-            ? session.agent.name
-            : "\(session.agent.name) · \(session.project)"
+        let recap = session.recap.trimmingCharacters(in: .whitespacesAndNewlines)
+        let prompt = session.prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let who: String
+        if !session.project.isEmpty {
+            who = "\(session.agent.name) · \(session.project)"
+        } else if !prompt.isEmpty && !recap.isEmpty {
+            who = "\(session.agent.name) · \(prompt)"
+        } else {
+            who = session.agent.name
+        }
         let titleLabel = NSTextField(labelWithString: who)
         titleLabel.font = .systemFont(ofSize: 12.5, weight: .semibold)
         titleLabel.textColor = .white
@@ -252,8 +260,6 @@ private final class CompletionBubbleView: NSView {
         badge.translatesAutoresizingMaskIntoConstraints = false
 
         let detailText: String
-        let recap = session.recap.trimmingCharacters(in: .whitespacesAndNewlines)
-        let prompt = session.prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         if !recap.isEmpty {
             detailText = recap
         } else if !prompt.isEmpty {
