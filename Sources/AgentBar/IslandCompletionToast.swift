@@ -259,7 +259,10 @@ private final class CompletionBubbleView: NSView {
         } else if !prompt.isEmpty {
             detailText = prompt
         } else {
-            detailText = "点击跳转到 \(session.agent.name)"
+            let shortID = String(session.id.prefix(8))
+            detailText = shortID.isEmpty
+                ? "点击跳转到 \(session.agent.name)"
+                : "对话 #\(shortID) · 点击跳转"
         }
         let subtitleLabel = NSTextField(labelWithString: detailText)
         subtitleLabel.font = .systemFont(ofSize: 11)
