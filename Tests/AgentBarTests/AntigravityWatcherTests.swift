@@ -148,4 +148,23 @@ import Testing
         ]
         #expect(AntigravityWatcher.latestPrompt(in: entries) == "先帮我看看 PR 要求")
     }
+
+    @Test func finalRecapCleansMarkdownFromFinalResponse() {
+        let reply: [String: Any] = [
+            "source": "MODEL",
+            "type": "PLANNER_RESPONSE",
+            "status": "DONE",
+            "content": "## Done\n- Updated [AntigravityWatcher.swift](file:///tmp/a.swift)\n```swift\nlet x = 1\n```\nAll **tests** pass.",
+        ]
+        #expect(AntigravityWatcher.finalRecap(from: reply) == "Done Updated AntigravityWatcher.swift All tests pass.")
+
+        let nonFinal: [String: Any] = [
+            "source": "MODEL",
+            "type": "PLANNER_RESPONSE",
+            "status": "DONE",
+            "content": "Calling tool...",
+            "tool_calls": [["name": "run_command"]],
+        ]
+        #expect(AntigravityWatcher.finalRecap(from: nonFinal).isEmpty)
+    }
 }

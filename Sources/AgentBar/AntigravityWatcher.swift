@@ -98,7 +98,8 @@ final class AntigravityWatcher {
                     // agent has answered — flip to done immediately, unless a background
                     // task launched in this conversation is still running.
                     let finished = !hasBackground && Self.isFinalResponse(last)
-                    upsert(id: id, root: r, ts: ts, state: finished ? "done" : "thinking")
+                    let recap = finished ? Self.finalRecap(from: last) : ""
+                    upsert(id: id, root: r, ts: ts, state: finished ? "done" : "thinking", recap: recap)
                     waiting.remove(id)
                 } else if let tool = Self.pendingToolCall(last) {
                     // Quiet with an unexecuted tool request as the last entry: the agent
@@ -298,6 +299,26 @@ final class AntigravityWatcher {
             && o["tool_calls"] == nil
     }
 
+    /// One quiet line out of a final markdown reply: fences and list furniture out,
+    /// link text kept, whitespace collapsed, capped at 160 (matches CoworkWatcher).
+    static func cleanRecap(_ s: String) -> String {
+        var t = s
+        t = t.replacingOccurrences(of: "```[\\s\\S]*?```", with: " ", options: .regularExpression)
+        t = t.replacingOccurrences(of: "\\[([^\\]]*)\\]\\([^)]*\\)", with: "$1", options: .regularExpression)
+        t = t.replacingOccurrences(of: "(?m)^#{1,6}\\s+", with: "", options: .regularExpression)
+        t = t.replacingOccurrences(of: "(?m)^\\s*[-*+]\\s+", with: "", options: .regularExpression)
+        t = t.replacingOccurrences(of: "(?m)^\\s*\\d+[.)]\\s+", with: "", options: .regularExpression)
+        t = t.replacingOccurrences(of: "[`*_]", with: "", options: .regularExpression)
+        t = t.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespaces)
+        return String(t.prefix(160))
+    }
+
+    static func finalRecap(from entry: [String: Any]?) -> String {
+        guard isFinalResponse(entry), let content = entry?["content"] as? String else { return "" }
+        return cleanRecap(content)
+    }
+
     static func pendingToolCall(_ o: [String: Any]?) -> String? {
         guard let o, o["source"] as? String == "MODEL",
               let calls = o["tool_calls"] as? [[String: Any]], let first = calls.first
@@ -306,7 +327,7 @@ final class AntigravityWatcher {
     }
 
     private func upsert(id: String, root r: Root, ts: TimeInterval, state: String,
-                        label: String? = nil, minRefreshInterval: TimeInterval = 0) {
+                        label: String? = nil, recap: String = "", minRefreshInterval: TimeInterval = 0) {
         let safe = String(id.filter { $0.isLetter || $0.isNumber || "-_.".contains($0) }.prefix(64))
         guard !safe.isEmpty else { return }
         let url = SessionStore.stateDir.appendingPathComponent(safe + ".json")
@@ -314,16 +335,24 @@ final class AntigravityWatcher {
             .flatMap { try? JSONSerialization.jsonObject(with: $0) }) as? [String: Any] ?? [:]
         guard (o["agent"] as? String ?? "antigravity") == "antigravity" else { return }
         // A hook write with a newer ts is authoritative; a same-ts state change
-        // (thinking → permission after the quiet threshold) must still land.
+        // (thinking → permission after the quiet threshold) or newly extracted recap must still land.
         let prevTs = o["ts"] as? Double ?? 0
         let prevState = o["state"] as? String
+        let prevRecap = o["recap"] as? String ?? ""
+        let addsRecap = state == "done" && !recap.isEmpty && prevRecap != recap
         if minRefreshInterval > 0, state == prevState, ts - prevTs < minRefreshInterval { return }
-        guard ts > prevTs || (ts >= prevTs && state != prevState) else { return }
+        guard ts > prevTs || (ts >= prevTs && (state != prevState || addsRecap)) else { return }
         o["agent"] = "antigravity"
         o["state"] = state
         o["started"] = true
         if let label { o["label"] = label }
         if let prompt = prompts[id], !prompt.isEmpty { o["prompt"] = prompt }
+        // Protocol rule: recap is the latest turn's result — a working state must clear it.
+        if state == "done" {
+            if !recap.isEmpty { o["recap"] = recap }
+        } else {
+            o.removeValue(forKey: "recap")
+        }
         // Set once; elapsed in the frontends depends on it never moving.
         if o["started_at"] == nil { o["started_at"] = Int(ts) }
         o["ts"] = Int(ts)
