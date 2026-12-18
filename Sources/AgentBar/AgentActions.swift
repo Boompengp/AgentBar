@@ -81,7 +81,17 @@ enum AgentActions {
         }
         switch s.entrypoint {
         case "claude-desktop":   open(Agent.byID("claude"))
-        case "antigravity-app":  open(Agent.byID("antigravity"))
+        case "antigravity-app":
+            if !s.cwd.isEmpty,
+               let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.google.antigravity") {
+                var isDir: ObjCBool = false
+                if FileManager.default.fileExists(atPath: s.cwd, isDirectory: &isDir), isDir.boolValue {
+                    NSWorkspace.shared.open([URL(fileURLWithPath: s.cwd)], withApplicationAt: appURL,
+                                            configuration: NSWorkspace.OpenConfiguration())
+                    return
+                }
+            }
+            open(Agent.byID("antigravity"))
         default:                 TerminalFocus.focus(session: s)
         }
     }

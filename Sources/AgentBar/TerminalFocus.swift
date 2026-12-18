@@ -67,6 +67,9 @@ enum TerminalFocus {
             .flatMap { $0.processIdentifier == getpid() ? nil : $0 }
         if let host {
             activate(host)
+        } else if term.isEmpty, session.agentID == "codex",
+                  let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.openai.codex") {
+            NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
         } else if term != "tmux" {
             AgentActions.focusTerminal(named: term)
         }
@@ -136,6 +139,7 @@ enum TerminalFocus {
     /// that is not itself active may be refused a direct activation, and a click
     /// in a menu bar item does not reliably make AgentBar the active app.
     private static func activate(_ app: NSRunningApplication) {
+        app.activate(options: [.activateIgnoringOtherApps])
         guard let url = app.bundleURL else { return }
         NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
     }
@@ -314,6 +318,7 @@ enum TerminalFocus {
     static let folderOpeningEditors: Set<String> = [
         "com.microsoft.VSCode", "com.microsoft.VSCodeInsiders", "com.vscodium",
         "com.todesktop.230313mzl4w4u92",   // Cursor
+        "com.google.antigravity",
         "dev.zed.Zed", "dev.zed.Zed-Preview",
     ]
 
