@@ -131,6 +131,9 @@ final class IslandController: NSObject {
     /// Cached on what it is drawn from. `footer()` runs on every rebuild — about once
     /// a second while an agent works — and the day only changes when a session ends.
     var todayStripCache: (signature: String, view: TodayStripView)?
+    let completionToast = IslandCompletionToastController()
+    private var completionLastStates: [String: Session.State] = [:]
+    private var completionPrimed = false
 
     var mark: NSImage?
     var word = ""
@@ -180,6 +183,10 @@ final class IslandController: NSObject {
         // reused approval strip and mini-diff render for a light background and go
         // nearly invisible on it.
         panel.appearance = NSAppearance(named: .darkAqua)
+        completionToast.onSelect = { [weak self] session in
+            guard let self else { return }
+            AgentActions.focus(session, requests: self.requests)
+        }
     }
 
     func start() {
@@ -292,6 +299,7 @@ final class IslandController: NSObject {
         hiding = false
         panel.orderOut(nil)
         panel.alphaValue = 1
+        completionToast.dismissAll()
     }
 
     /// The Space or the displays changed. Rebuild now for the common case, and once
@@ -300,7 +308,12 @@ final class IslandController: NSObject {
     /// the old shape. (The pointer poll corrects any stale hover on its own tick.)
     @objc private func surroundingsChanged() {
         rebuild()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [weak self] in self?.rebuild() }
+        completionToast.reposition(anchorBottomY: panel.isVisible && mode == .collapsed ? panel.frame.minY : nil)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [weak self] in
+            guard let self else { return }
+            self.rebuild()
+            self.completionToast.reposition(anchorBottomY: self.panel.isVisible && self.mode == .collapsed ? self.panel.frame.minY : nil)
+        }
     }
 
     func apply(sessions: [Session], requests: [ApprovalRequest]) {
@@ -331,6 +344,18 @@ final class IslandController: NSObject {
             endComposing()
         }
         let cue = personality.observe(sessions)
+        if !atEdge {
+            if completionPrimed {
+                let anchorY = (panel.isVisible && !hidden && mode == .collapsed) ? panel.frame.minY : nil
+                for s in sessions where s.state == .done && !s.decayed {
+                    if let prev = completionLastStates[s.id], prev.isWorking {
+                        completionToast.show(session: s, anchorBottomY: anchorY)
+                    }
+                }
+            }
+            completionLastStates = Dictionary(uniqueKeysWithValues: sessions.map { ($0.id, $0.state) })
+            completionPrimed = true
+        }
         // Before the rebuild: a game that has to step aside should not be drawn once more.
         // The office first, so it yields by who is at a desk now.
         updateOffice()

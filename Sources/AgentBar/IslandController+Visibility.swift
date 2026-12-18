@@ -131,6 +131,10 @@ extension IslandController {
         // poll says when it is on it (`trackEdge`).
         if !atEdge || mode == .collapsed || held { panel.ignoresMouseEvents = mode == .collapsed && !held }
         layout(animated: animated)
+        if !atEdge {
+            completionToast.setSuppressed(mode == .expanded,
+                                          anchorBottomY: panel.isVisible && !hidden ? panel.frame.minY : nil)
+        }
     }
 
     /// Every couple of seconds, not every poll: the idle clock is an IOKit read.
