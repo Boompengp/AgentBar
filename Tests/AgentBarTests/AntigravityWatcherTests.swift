@@ -104,4 +104,30 @@ import Testing
         ]]
         #expect(AntigravityWatcher.activeBackgroundTasks(in: afterKill).isEmpty)
     }
+
+    @Test func recentEntriesSurvivesMidUTF8TailSplit() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("agentbar-antigravity-utf8-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let file = dir.appendingPathComponent("transcript_full.jsonl")
+        let tailLine = #"{"source":"MODEL","type":"GENERIC","status":"RUNNING","content":"Tool is running as a background task with task id: conv-utf8/task-9"}"# + "\n"
+        let tailBytes = Data(tailLine.utf8).count
+        // Place a 3-byte UTF-8 character across the exact (size - 131_072) boundary.
+        let prefix = #"{"source":"USER_EXPLICIT","content":""#
+        let suffix = "\"}\n"
+        let repeatedChinese = String(repeating: "中", count: 50_000) // 150,000 bytes
+        var raw = Data((prefix + repeatedChinese + suffix).utf8)
+        // Adjust padding so (totalSize - 131_072) lands inside a 3-byte Chinese character.
+        let targetCut = raw.count + tailBytes - 131_072
+        if targetCut > 0, targetCut < raw.count, (raw[targetCut] & 0xC0) != 0x80 {
+            raw.insert(UInt8(ascii: "a"), at: prefix.utf8.count)
+        }
+        raw.append(Data(tailLine.utf8))
+        try raw.write(to: file)
+
+        let entries = AntigravityWatcher.recentEntries(file)
+        #expect(AntigravityWatcher.activeBackgroundTasks(in: entries) == ["conv-utf8/task-9"])
+    }
 }

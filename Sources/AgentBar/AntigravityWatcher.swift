@@ -183,9 +183,10 @@ final class AntigravityWatcher {
         let size = (try? fh.seekToEnd()) ?? 0
         let offset = size - min(size, transcriptTailBytes)
         try? fh.seek(toOffset: offset)
-        guard let data = try? fh.readToEnd(),
-              let text = String(data: data, encoding: .utf8)
-        else { return [] }
+        guard let data = try? fh.readToEnd(), !data.isEmpty else { return [] }
+        // Lossy UTF-8 decoding survives seeking into the middle of a multi-byte character;
+        // the truncated leading line is dropped immediately below.
+        let text = String(decoding: data, as: UTF8.self)
         var lines = text.split(separator: "\n", omittingEmptySubsequences: true)
         if offset > 0, !lines.isEmpty {
             // Seeking mid-file usually starts inside an earlier JSON line; drop it.
