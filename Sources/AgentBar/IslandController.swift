@@ -308,11 +308,8 @@ final class IslandController: NSObject {
     /// the old shape. (The pointer poll corrects any stale hover on its own tick.)
     @objc private func surroundingsChanged() {
         rebuild()
-        completionToast.reposition(anchorBottomY: panel.isVisible && mode == .collapsed ? panel.frame.minY : nil)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [weak self] in
-            guard let self else { return }
-            self.rebuild()
-            self.completionToast.reposition(anchorBottomY: self.panel.isVisible && self.mode == .collapsed ? self.panel.frame.minY : nil)
+            self?.rebuild()
         }
     }
 
@@ -346,10 +343,9 @@ final class IslandController: NSObject {
         let cue = personality.observe(sessions)
         if !atEdge {
             if completionPrimed {
-                let anchorY = (panel.isVisible && !hidden && mode == .collapsed) ? panel.frame.minY : nil
                 for s in sessions where s.state == .done && !s.decayed {
                     if let prev = completionLastStates[s.id], prev.isWorking {
-                        completionToast.show(session: s, anchorBottomY: anchorY)
+                        completionToast.show(session: s)
                     }
                 }
             }

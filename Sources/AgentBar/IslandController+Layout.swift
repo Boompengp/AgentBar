@@ -121,13 +121,15 @@ extension IslandController {
                 panel.alphaValue = 0
             }
             panel.orderFront(nil)
+            let timing = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
             NSAnimationContext.runAnimationGroup({ ctx in
                 ctx.duration = 0.26
-                ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
+                ctx.timingFunction = timing
                 ctx.allowsImplicitAnimation = true
                 self.panel.animator().alphaValue = 1
                 self.panel.animator().setFrame(target, display: true)
             }, completionHandler: { [weak self] in self?.panel.invalidateShadow() })
+            completionToast.reposition(anchorBottomY: target.minY, duration: 0.26, timingFunction: timing)
         } else if animated, panel.isVisible {
             // One animation carries the whole shape: the frame is the only thing that
             // moves, and the outline — corners, ears — is recut from it on every step
@@ -146,13 +148,15 @@ extension IslandController {
             // is there for character rather than to show where the panel came from.
             let opening = modeChanged && mode == .expanded && !still
             let closing = modeChanged && mode == .collapsed
+            let duration: TimeInterval = opening ? 0.4 : closing ? Self.closeDuration : 0.22
+            let timing = opening
+                ? CAMediaTimingFunction(controlPoints: 0.32, 1.22, 0.42, 1.0)
+                : closing
+                ? CAMediaTimingFunction(controlPoints: 0.45, 0.0, 0.2, 1.0)
+                : CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
             NSAnimationContext.runAnimationGroup({ ctx in
-                ctx.duration = opening ? 0.4 : closing ? Self.closeDuration : 0.22
-                ctx.timingFunction = opening
-                    ? CAMediaTimingFunction(controlPoints: 0.32, 1.22, 0.42, 1.0)
-                    : closing
-                    ? CAMediaTimingFunction(controlPoints: 0.45, 0.0, 0.2, 1.0)
-                    : CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
+                ctx.duration = duration
+                ctx.timingFunction = timing
                 ctx.allowsImplicitAnimation = true
                 self.panel.animator().setFrame(target, display: true)
             }, completionHandler: { [weak self] in
@@ -160,11 +164,13 @@ extension IslandController {
                 // animated resize it has to be recut or it keeps the old outline.
                 self?.panel.invalidateShadow()
             })
+            completionToast.reposition(anchorBottomY: target.minY, duration: duration, timingFunction: timing)
             if modeChanged { content.fadeRowsIn(duration: 0.34) }
         } else {
             panel.setFrame(target, display: true)
             panel.invalidateShadow()
             panel.alphaValue = 1
+            completionToast.reposition(anchorBottomY: target.minY)
         }
         content.alphaValue = 1
         panel.orderFront(nil)
