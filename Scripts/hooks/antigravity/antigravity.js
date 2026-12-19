@@ -95,9 +95,13 @@ const hasActiveBackgroundTask = (transcriptPath, id) => {
         const m = /with task id:\s*([^\s"',]+)/i.exec(content);
         if (m && m[1]) { active.add(m[1]); continue; }
       }
-      if (active.size > 0 && END_RE.test(content)) {
-        for (const tid of Array.from(active)) {
-          if (content.includes(tid)) active.delete(tid);
+      if (active.size > 0) {
+        if (/^Status:\s*RUNNING\b/im.test(content)) continue;
+        const stripped = content.replace(/^(Created|Completed) At:.*$/gim, "");
+        if (END_RE.test(stripped)) {
+          for (const tid of Array.from(active)) {
+            if (stripped.includes(tid)) active.delete(tid);
+          }
         }
       }
     }

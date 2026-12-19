@@ -278,13 +278,26 @@ final class AntigravityWatcher {
                 continue
             }
             if !active.isEmpty {
-                let lower = content.lowercased()
+                // Ignore manage_task status snapshots reporting the task is still running,
+                // and strip tool timing headers ("Completed At: ...") so they never match "completed".
+                let lines = content.split(separator: "\n", omittingEmptySubsequences: false)
+                if lines.contains(where: { line in
+                    let t = line.trimmingCharacters(in: .whitespaces).lowercased()
+                    return t.hasPrefix("status:") && t.dropFirst("status:".count).trimmingCharacters(in: .whitespaces).hasPrefix("running")
+                }) {
+                    continue
+                }
+                let stripped = lines.filter { line in
+                    let t = line.trimmingCharacters(in: .whitespaces).lowercased()
+                    return !t.hasPrefix("created at:") && !t.hasPrefix("completed at:")
+                }.joined(separator: "\n")
+                let lower = stripped.lowercased()
                 let endsTask = lower.contains("finished") || lower.contains("completed")
                     || lower.contains("killed") || lower.contains("terminated")
                     || lower.contains("cancelled") || lower.contains("canceled")
                     || lower.contains("exited") || lower.contains("failed")
                 if endsTask {
-                    active = active.filter { !content.contains($0) }
+                    active = active.filter { !stripped.contains($0) }
                 }
             }
         }
