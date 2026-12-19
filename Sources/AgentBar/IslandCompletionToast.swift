@@ -10,15 +10,19 @@ final class IslandCompletionToastController {
         let session: Session
         let panel: CompletionBubblePanel
         let view: CompletionBubbleView
+        var hovered = false
+        var visibleDismissWork: DispatchWorkItem?
     }
 
     private var entries: [Entry] = []
     private var currentAnchorBottomY: CGFloat?
+    private var visibilityTimer: Timer?
     private let bubbleWidth: CGFloat = 316
     private let bubbleHeight: CGFloat = 54
     private let horizontalGap: CGFloat = 8
     private let verticalGap: CGFloat = 8
     private let screenPadding: CGFloat = 16
+    private let visibleAutoDismissSeconds: TimeInterval = 3.0
 
     var onSelect: ((Session) -> Void)?
 
@@ -30,6 +34,11 @@ final class IslandCompletionToastController {
     static var soundEnabled: Bool {
         if UserDefaults.standard.object(forKey: "completionBubbleSound") == nil { return true }
         return UserDefaults.standard.bool(forKey: "completionBubbleSound")
+    }
+
+    static var autoDismissWhenVisible: Bool {
+        if UserDefaults.standard.object(forKey: "completionBubbleAutoDismissWhenVisible") == nil { return true }
+        return UserDefaults.standard.bool(forKey: "completionBubbleAutoDismissWhenVisible")
     }
 
     func show(session: Session, anchorBottomY: CGFloat? = nil) {
@@ -52,10 +61,15 @@ final class IslandCompletionToastController {
         view.onClose = { [weak self] in
             self?.dismiss(id: session.id, animated: true)
         }
+        view.onHover = { [weak self] inside in
+            self?.setHovered(inside, id: session.id)
+        }
         panel.contentView = view
 
         let entry = Entry(id: session.id, session: session, panel: panel, view: view)
         entries.append(entry)
+        ensureVisibilityTimer()
+        evaluateVisibility()
 
         let targetFrame = frameForIndex(entries.count - 1, total: entries.count, on: screen)
         var startFrame = targetFrame
@@ -85,27 +99,196 @@ final class IslandCompletionToastController {
                     timingFunction: CAMediaTimingFunction? = nil) {
         if let anchorBottomY { currentAnchorBottomY = anchorBottomY }
         guard !entries.isEmpty, let screen = IslandGeometry.screen else { return }
+        let total = entries.count
+        let moves = entries.enumerated().compactMap { (i, entry) -> (CompletionBubblePanel, NSRect)? in
+            let target = frameForIndex(i, total: total, on: screen)
+            return entry.panel.frame == target ? nil : (entry.panel, target)
+        }
+        guard !moves.isEmpty else { return }
         if duration > 0 {
-            let total = entries.count
             NSAnimationContext.runAnimationGroup { ctx in
                 ctx.duration = duration
                 ctx.timingFunction = timingFunction ?? CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
                 ctx.allowsImplicitAnimation = true
-                for (i, entry) in entries.enumerated() {
-                    let target = frameForIndex(i, total: total, on: screen)
-                    entry.panel.animator().setFrame(target, display: true)
+                for (panel, target) in moves {
+                    panel.animator().setFrame(target, display: true)
                 }
             }
         } else {
-            relayout(on: screen, animated: false)
+            for (panel, target) in moves {
+                panel.setFrame(target, display: true)
+            }
         }
     }
 
     func dismissAll() {
+        stopVisibilityTimer()
         for entry in entries {
+            entry.visibleDismissWork?.cancel()
             entry.panel.orderOut(nil)
         }
         entries.removeAll()
+    }
+
+    private func setHovered(_ inside: Bool, id: String) {
+        guard let idx = entries.firstIndex(where: { $0.id == id }) else { return }
+        entries[idx].hovered = inside
+        if inside {
+            entries[idx].visibleDismissWork?.cancel()
+            entries[idx].visibleDismissWork = nil
+        } else {
+            evaluateVisibility()
+        }
+    }
+
+    private func ensureVisibilityTimer() {
+        guard Self.autoDismissWhenVisible, visibilityTimer == nil, !entries.isEmpty else { return }
+        let timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+            self?.evaluateVisibility()
+        }
+        timer.tolerance = 0.2
+        visibilityTimer = timer
+    }
+
+    private func stopVisibilityTimer() {
+        visibilityTimer?.invalidate()
+        visibilityTimer = nil
+    }
+
+    private func evaluateVisibility() {
+        guard !entries.isEmpty else { stopVisibilityTimer(); return }
+        guard Self.autoDismissWhenVisible else {
+            for i in entries.indices {
+                entries[i].visibleDismissWork?.cancel()
+                entries[i].visibleDismissWork = nil
+            }
+            stopVisibilityTimer()
+            return
+        }
+        let snapshot = Self.onScreenWindowSnapshot()
+        for i in entries.indices {
+            if entries[i].hovered {
+                entries[i].visibleDismissWork?.cancel()
+                entries[i].visibleDismissWork = nil
+                continue
+            }
+            let targetPIDs = Self.targetPIDs(for: entries[i].session)
+            let visible = !targetPIDs.isEmpty && Self.isAnyWindowVisible(for: targetPIDs, in: snapshot)
+            if visible {
+                if entries[i].visibleDismissWork == nil {
+                    let id = entries[i].id
+                    let work = DispatchWorkItem { [weak self] in
+                        guard let self,
+                              let idx = self.entries.firstIndex(where: { $0.id == id }),
+                              !self.entries[idx].hovered else { return }
+                        self.dismiss(id: id, animated: true)
+                    }
+                    entries[i].visibleDismissWork = work
+                    DispatchQueue.main.asyncAfter(deadline: .now() + visibleAutoDismissSeconds, execute: work)
+                }
+            } else {
+                entries[i].visibleDismissWork?.cancel()
+                entries[i].visibleDismissWork = nil
+            }
+        }
+    }
+
+    private static func targetPIDs(for session: Session) -> Set<Int32> {
+        var pids: Set<Int32> = []
+        let myPID = getpid()
+        if let host = ProcessAncestry.hostApplication(of: session.pid),
+           host.processIdentifier != myPID {
+            pids.insert(host.processIdentifier)
+        }
+        if pids.isEmpty {
+            let bundleID: String?
+            switch session.agentID {
+            case "codex": bundleID = "com.openai.codex"
+            case "antigravity": bundleID = "com.google.antigravity"
+            case "claude": bundleID = session.entrypoint == "claude-desktop" ? "com.anthropic.claudefordesktop" : nil
+            default: bundleID = nil
+            }
+            if let bundleID {
+                for app in NSRunningApplication.runningApplications(withBundleIdentifier: bundleID) {
+                    pids.insert(app.processIdentifier)
+                }
+            }
+        }
+        return pids
+    }
+
+    private struct WindowSnapshotItem {
+        let pid: Int32
+        let bounds: CGRect
+        let alpha: Double
+    }
+
+    private struct WindowSnapshot {
+        let windows: [WindowSnapshotItem]
+        let displayBounds: [CGRect]
+    }
+
+    private static func onScreenWindowSnapshot() -> WindowSnapshot {
+        var displayCount: UInt32 = 0
+        CGGetActiveDisplayList(0, nil, &displayCount)
+        var displays: [CGRect] = []
+        if displayCount > 0 {
+            var ids = [CGDirectDisplayID](repeating: 0, count: Int(displayCount))
+            if CGGetActiveDisplayList(displayCount, &ids, &displayCount) == .success {
+                displays = ids.prefix(Int(displayCount)).map { CGDisplayBounds($0) }
+            }
+        }
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+                as? [[String: Any]] else {
+            return WindowSnapshot(windows: [], displayBounds: displays)
+        }
+        let myPID = getpid()
+        var items: [WindowSnapshotItem] = []
+        for entry in list {
+            guard (entry[kCGWindowLayer as String] as? Int ?? -1) == 0,
+                  let pid = (entry[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value,
+                  pid != myPID,
+                  let alpha = (entry[kCGWindowAlpha as String] as? NSNumber)?.doubleValue,
+                  alpha > 0.2,
+                  let boundsDict = entry[kCGWindowBounds as String] as? NSDictionary,
+                  let bounds = CGRect(dictionaryRepresentation: boundsDict),
+                  bounds.width >= 80, bounds.height >= 80 else { continue }
+            items.append(WindowSnapshotItem(pid: pid, bounds: bounds, alpha: alpha))
+        }
+        return WindowSnapshot(windows: items, displayBounds: displays)
+    }
+
+    /// Walks front-to-back windows and checks whether at least 30% of a target app's
+    /// window area inside active displays is uncovered by opaque windows in front of it.
+    private static func isAnyWindowVisible(for targetPIDs: Set<Int32>, in snapshot: WindowSnapshot) -> Bool {
+        var occluders: [CGRect] = []
+        for w in snapshot.windows {
+            if targetPIDs.contains(w.pid) {
+                guard w.bounds.width >= 120, w.bounds.height >= 120 else { continue }
+                for screenRect in snapshot.displayBounds {
+                    let clipped = w.bounds.intersection(screenRect)
+                    guard !clipped.isNull, clipped.width >= 100, clipped.height >= 100 else { continue }
+                    let steps = 5
+                    var uncovered = 0
+                    let total = steps * steps
+                    for gx in 0..<steps {
+                        for gy in 0..<steps {
+                            let pt = CGPoint(
+                                x: clipped.minX + (CGFloat(gx) + 0.5) * clipped.width / CGFloat(steps),
+                                y: clipped.minY + (CGFloat(gy) + 0.5) * clipped.height / CGFloat(steps)
+                            )
+                            if !occluders.contains(where: { $0.contains(pt) }) {
+                                uncovered += 1
+                            }
+                        }
+                    }
+                    if uncovered * 10 >= total * 3 { return true }
+                }
+            } else if w.alpha >= 0.85 {
+                occluders.append(w.bounds)
+            }
+        }
+        return false
     }
 
     private func dismiss(id: String, animated: Bool) {
@@ -118,6 +301,8 @@ final class IslandCompletionToastController {
 
     private func remove(at idx: Int, animated: Bool) {
         let entry = entries.remove(at: idx)
+        entry.visibleDismissWork?.cancel()
+        if entries.isEmpty { stopVisibilityTimer() }
         let panel = entry.panel
         panel.ignoresMouseEvents = true
         guard animated, panel.isVisible else {
