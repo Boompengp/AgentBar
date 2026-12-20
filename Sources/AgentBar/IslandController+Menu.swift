@@ -23,6 +23,8 @@ extension IslandController {
         // users and nobody else.
         menu.addItem(MenuBuilder.todayRow(target: self, action: #selector(openPastProject(_:))))
         menu.addItem(MenuBuilder.yourDayRow())
+        menu.addItem(MenuBuilder.usageReportRow())
+        menu.addItem(MenuBuilder.awayReportRow())
         // The launcher, for the same reason: without this row an Island-only user
         // reached it only by a chord that is off by default, or by a link.
         let newTask = NSMenuItem(title: "New Task…", action: #selector(openLauncher(_:)),
@@ -33,6 +35,8 @@ extension IslandController {
         // Island only: the menu bar has nowhere to play it.
         for item in breakMenuItems() { menu.addItem(item) }
         menu.addItem(.separator())
+        for item in AppMenuRenderer.items(AppMenuModel.stopSection(paused: PauseSwitch.shared.isPaused),
+                                          target: self, action: Self.appMenuAction) { menu.addItem(item) }
         for item in Self.appSection(.current, target: self) { menu.addItem(item) }
         // A check started from this menu answers while it is still open: redraw the
         // shared rows in place, the way the menu bar's own dropdown does.

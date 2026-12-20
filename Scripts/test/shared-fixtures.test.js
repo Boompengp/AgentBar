@@ -163,6 +163,18 @@ test("hook wiring: the same event table, and the same verdict on every config", 
   }
 });
 
+test("protection guards: what each bridge covers is the app's", () => {
+  const f = fixture("protection-guards");
+  const mine = Object.fromEntries(cli.INTEGRATIONS.map((i) => [i.id, i.guards]));
+  assert.deepEqual(mine, f.guards);
+});
+
+test("hook fingerprint: the CLI hashes AgentBar's entries as the app does", () => {
+  const f = fixture("hook-fingerprint");
+  assert.ok(f.cases.length >= 15);
+  for (const c of f.cases) assert.equal(cli.hookFingerprint(c.agent, c.config), c.fingerprint, c.name);
+});
+
 test("test run: the hook calls the same commands a test run", () => {
   const { isTestRun } = require(path.join(root, "Scripts/hooks/claude/testrun.js"));
   const f = fixture("test-run");
@@ -177,5 +189,20 @@ test("ledger chain: the CLI's verdict without a key is the app's", () => {
     const r = cli.verifyLedger(Buffer.from(c.lines.map((l) => l + "\n").join("")), null);
     assert.equal(r.status, c.noKey.status, `${c.name}: status`);
     if (c.noKey.line !== undefined) assert.equal(r.firstBreak && r.firstBreak.line, c.noKey.line, `${c.name}: line`);
+    if (c.kinds) assert.deepEqual(r.kinds, c.kinds, `${c.name}: kinds`);
+    if (c.eventGaps !== undefined) assert.equal(r.gaps.filter((g) => /^line \d+ (records|says)/.test(g)).length, c.eventGaps, `${c.name}: event gaps`);
+  }
+});
+
+test("lane plan: the CLI's worktree place, branch and files are the app's", () => {
+  const f = fixture("lane-plan");
+  for (const s of f.slugs) assert.equal(cli.laneSlug(s.agent, s.session), s.slug, `slug ${JSON.stringify(s)}`);
+  for (const d of f.folders) assert.equal(cli.laneFolder(d.top), d.folder, `folder ${d.top}`);
+  assert.ok(f.cases.length >= 7);
+  for (const c of f.cases) {
+    const taken = new Set(c.existing);
+    const p = cli.lanePlace(c.top, c.agent, c.session, new Set(c.branches), (x) => taken.has(x));
+    assert.deepEqual(p, c.expect.place, `${c.name}: place`);
+    assert.deepEqual(cli.laneFiles(c.edits, c.top), c.expect.files, `${c.name}: files`);
   }
 });

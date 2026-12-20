@@ -57,14 +57,35 @@ extension IslandController {
         return b
     }
 
+    @objc func usageClicked() {
+        // A control-click is the right-click: the menu, not the report as well.
+        guard !NSEvent.modifierFlags.contains(.control) else { return }
+        WrapWindow.shared.showUsage()
+    }
+
+    /// The meters' right-click: the details, the way the cup's right-click gives its modes.
+    private func showUsageMenu(from view: NSView) {
+        let menu = UsageMenu.make(readings: UsageCenter.shared.readings,
+                                  buckets: CostLedger.shared.snapshot,
+                                  trouble: ProviderStatus.shared.trouble,
+                                  target: self, openReport: #selector(usageClicked))
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: view.bounds.height + 4), in: view)
+    }
+
+    @objc func stopClicked(_ sender: Any?) {
+        PauseSwitch.shared.stop()
+    }
+
     /// Keep Mac Awake, one click from the corner like Take a break. The tooltip
     /// says what is happening and how to reach the other modes; whenever it will
     /// stop by itself, the time left counts down beside the cup.
     private func keepAwakeButton() -> NSView {
         let k = KeepAwake.shared
+        let choice = KeepAwakePrefs.lastChoice().title(untilMinutes: KeepAwakePrefs.untilMinutes(),
+                                                       customMinutes: KeepAwakePrefs.customMinutes())
         let hint = k.isOn
             ? "\(k.decision.reason) — click to stop · right-click or hold for options"
-            : "Keep Mac awake \(KeepAwakePrefs.lastChoice().title(untilMinutes: KeepAwakePrefs.untilMinutes()).lowercased())"
+            : "Keep Mac awake \(choice.lowercased())"
               + " — click to start · right-click or hold for options"
         let b = KeepAwakeButton(on: k.isOn, paused: k.decision.paused != nil, toolTip: hint,
                                 countdownTo: k.statusLine.endsAt)
@@ -94,6 +115,7 @@ extension IslandController {
         dots.setAccessibilityLabel("AgentBar menu")
 
         var views: [NSView] = []
+        var meterView: NSView?
         // The same line the footer always spent on quota, drawn instead of
         // written: a meter reads at a glance and a sentence does not, and at this
         // size they cost the same height. The full numbers stay one tooltip and
@@ -114,18 +136,43 @@ extension IslandController {
             meters.setContentHuggingPriority(.defaultHigh, for: .horizontal)
             // It must never squeeze the ⋯ button out; it truncates instead.
             meters.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-            views.append(meters)
+            // A click on the meters opens the report: the depth one click away.
+            meters.addGestureRecognizer(NSClickGestureRecognizer(target: self, action: #selector(usageClicked)))
+            meters.onMenu = { [weak self] view in self?.showUsageMenu(from: view) }
+            meterView = meters
         }
-        let spacer = NSView()
-        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        views.append(spacer)
+        // The meters sit in the slot that says what a glyph does while the pointer
+        // is on it; the slot also takes the room the spacer used to.
+        let slot = FooterHintSlot(resting: meterView)
+        views.append(slot)
+        let hint: (NSView, String) -> Void = { [weak slot] glyph, text in
+            HoverReporter.attach(to: glyph) { inside, animated in
+                slot?.show(inside ? text : nil, animated: animated)
+            }
+        }
         if let shot = ScreenshotShelf.current() {
             let chip = ScreenshotChip(url: shot)
             chip.onChoose = { [weak self] view in self?.chooseSessionForScreenshot(shot, from: view) }
             views.append(chip)
         }
-        views.append(keepAwakeButton())
-        views.append(breakButton())
+        let cup = keepAwakeButton()
+        hint(cup, KeepAwake.shared.isOn ? "Keeping the Mac awake — click to stop"
+                                        : "Keep Mac awake — right-click for options")
+        views.append(cup)
+        // Since v2 the corner holds the brake. Take a break and the Office live
+        // under ⋯; the gamepad comes back only while a game is put aside, so the way
+        // back to it stays visible. While stopped, the panel itself is the way out.
+        if breakGame != nil {
+            let b = breakButton()
+            hint(b, b.toolTip ?? "Back to the game")
+            views.append(b)
+        }
+        if !PauseSwitch.shared.isPaused {
+            let stop = StopButton(target: self, action: #selector(stopClicked(_:)))
+            hint(stop, "Stop every agent — resume by holding")
+            views.append(stop)
+        }
+        hint(dots, "Menu — Your Day, Settings, Take a break")
         views.append(dots)
         let row = NSStackView(views: views)
         row.orientation = .horizontal

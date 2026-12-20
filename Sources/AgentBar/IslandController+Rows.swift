@@ -35,6 +35,8 @@ extension IslandController {
                 self?.click(session)
             }
             personality.attach(row.mascot, session: s.id)
+            // Out walking with a note (`HandoffWalk`): the mark is the walker until it is back.
+            if s.id == handoffWalker { row.mascot.alphaValue = 0 }
             row.onDrop = { [weak row] session, pasteboard in
                 let paths = DropToAgent.paths(from: pasteboard)
                 DropToAgent.hand(paths, to: session) { row?.report($0) }
@@ -288,7 +290,7 @@ extension IslandController {
     /// terminal forward and nothing else: no defer, no answer (`bringForward`).
     func collisionNote(for s: Session, width: CGFloat) -> NSView? {
         guard let mark = s.collision else { return nil }
-        let note = IslandCollisionNote(mark: mark) { [weak self] in
+        let note = IslandCollisionNote(mark: mark, session: s) { [weak self] in
             guard let other = self?.sessions.first(where: { $0.id == mark.target }) else {
                 NSSound.beep()
                 return

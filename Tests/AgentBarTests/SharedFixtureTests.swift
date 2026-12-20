@@ -295,6 +295,33 @@ struct SharedFixtureTests {
         }
     }
 
+    /// What each bridge covers is one fact, written in both integration tables.
+    @Test func protectionGuardsAgreeWithTheFixture() throws {
+        let f = try Self.load("protection-guards")
+        let guards = try #require(f["guards"] as? [String: [String: Any]])
+        #expect(Set(guards.keys) == Set(Diagnostics.integrations.map(\.id)))
+        for i in Diagnostics.integrations {
+            let g = try #require(guards[i.id], "\(i.id)")
+            #expect(i.guards.stopAt == g["stopAt"] as? String, "\(i.id): stopAt")
+            #expect(i.guards.snapshots == g["snapshots"] as? Bool, "\(i.id): snapshots")
+            #expect(i.guards.tripwires == g["tripwires"] as? Bool, "\(i.id): tripwires")
+            #expect(i.guards.canary.rawValue == g["canary"] as? String, "\(i.id): canary")
+        }
+    }
+
+    /// AgentBar's own entries in an agent's config hash the same in the app and the
+    /// CLI, so a baseline either installer wrote is one the other can check.
+    @Test func hookFingerprintsAgreeWithTheFixture() throws {
+        let f = try Self.load("hook-fingerprint")
+        let cases = Self.cases(f)
+        #expect(cases.count >= 15)
+        for c in cases {
+            let name = c["name"] as? String ?? "?"
+            let got = HookTamper.fingerprint(agent: c["agent"] as? String ?? "", text: c["config"] as? String)
+            #expect(got == c["fingerprint"] as? String, "\(name)")
+        }
+    }
+
     /// What a test run is: the away recap says "tests failed" for exactly the
     /// commands the hook labels "Running tests" (`Scripts/hooks/claude/testrun.js`).
     @Test func testRunsAgreeWithTheFixture() throws {
@@ -328,7 +355,43 @@ struct SharedFixtureTests {
                 if let line = e["line"] as? Int {
                     #expect(r.firstBreak?.line == line, "\(name), \(which): line")
                 }
+                if let kinds = c["kinds"] as? [String: Int] {
+                    #expect(r.kinds == kinds, "\(name), \(which): kinds")
+                }
+                if let n = c["eventGaps"] as? Int {
+                    let named = r.gaps.filter { $0.range(of: #"^line \d+ (records|says)"#, options: .regularExpression) != nil }
+                    #expect(named.count == n, "\(name), \(which): event gaps")
+                }
             }
+        }
+    }
+
+    // MARK: - Lanes
+
+    @Test func lanePlanMatchesTheCLI() throws {
+        let f = try Self.load("lane-plan")
+        for s in f["slugs"] as? [[String: String]] ?? [] {
+            #expect(Lanes.slug(agent: s["agent"] ?? "", session: s["session"] ?? "") == s["slug"], "slug \(s)")
+        }
+        for d in f["folders"] as? [[String: String]] ?? [] {
+            #expect(Lanes.folder(top: d["top"] ?? "") == d["folder"], "folder \(d)")
+        }
+        let cases = Self.cases(f)
+        #expect(cases.count >= 7)
+        for c in cases {
+            let name = c["name"] as? String ?? "?"
+            let taken = Set(c["existing"] as? [String] ?? [])
+            let place = Lanes.place(top: c["top"] as? String ?? "", agent: c["agent"] as? String ?? "",
+                                    session: c["session"] as? String ?? "",
+                                    branches: Set(c["branches"] as? [String] ?? []), exists: { taken.contains($0) })
+            let expect = c["expect"] as? [String: Any] ?? [:]
+            if let e = expect["place"] as? [String: String] {
+                #expect(place == Lanes.Place(path: e["path"] ?? "", branch: e["branch"] ?? ""), "\(name): place")
+            } else {
+                #expect(place == nil, "\(name): place")
+            }
+            #expect(Lanes.files(edits: c["edits"] as? [String] ?? [], top: c["top"] as? String ?? "")
+                    == expect["files"] as? [String], "\(name): files")
         }
     }
 

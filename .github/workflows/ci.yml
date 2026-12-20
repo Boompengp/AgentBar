@@ -11,6 +11,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 jobs:
   hook-tests:
@@ -33,6 +34,16 @@ jobs:
         run: ./Scripts/test/doctor-test.sh
       - name: Run statusline test suite
         run: ./Scripts/test/statusline-test.sh
+      - name: Run rewind test suite
+        run: ./Scripts/test/rewind-test.sh
+      - name: Run stop test suite
+        run: ./Scripts/test/stop-test.sh
+      - name: Run tripwire test suite
+        run: ./Scripts/test/tripwire-test.sh
+      - name: Run MCP server test suite
+        run: ./Scripts/test/mcp-test.sh
+      - name: Run lanes test suite
+        run: ./Scripts/test/lanes-test.sh
       - name: Run cloud poller test suite
         run: node --test Scripts/cloud/test/*.test.js
 
@@ -59,6 +70,8 @@ jobs:
         run: ./Scripts/test/doctor-test.sh
       - name: Run statusline test suite
         run: ./Scripts/test/statusline-test.sh
+      - name: Run MCP server test suite
+        run: ./Scripts/test/mcp-test.sh
       - name: Run cloud poller test suite
         run: node --test Scripts/cloud/test/*.test.js
 

@@ -12,6 +12,41 @@
   <img src="docs/assets/agentbar-tour.gif?v=2026-10-16" width="640" alt="AgentBar tour: the island under the notch opens on a Claude permission request for git push origin main with Codex and Copilot sessions listed below, one click on Allow; then the welcome window's Menu bar / Dynamic Island / Both choice, then a walk through Settings">
 </p>
 
+### New: rewind and stop
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+**Rewind.** Before every turn and before every risky shell command (`rm`, `sed -i`,
+`git reset`…), AgentBar snapshots the project (a git checkout) into its own shadow
+repository — never your `.git`. Something went wrong? Pick a point and hold the
+button: the files come back, and what can't come back (a push, a request) is named.
+`agentbar rewind` does the same from a terminal.
+
+<img src="docs/assets/rewind.png" width="100%" alt="The Rewind page: a timeline of three points for the project parser, the files going back listed, a git push named as not undoable, and a Hold to rewind button">
+
+</td>
+<td width="50%" valign="top">
+
+**Stop.** One button in the island's corner, or `agentbar stop`: every agent's next
+tool call is refused in its own harness's words, and running shell commands freeze
+where they are. Hold to resume. **Tripwires** (off until you switch them on) pull
+the same brake by themselves: a command looping, spend per hour over a limit, or a
+decoy secret being read. A repo's `.agentbar/policy.yml` can refuse paths and
+commands; it can never approve one.
+
+<img src="docs/assets/stop.png" width="100%" alt="The island stopped: Stopped · 3 agents, every tool call is refused, 2 running commands frozen, Hold to resume">
+
+**Usage, with pace.** Every quota meter carries a tick where an even pace would
+put you, says when you will run out at this rate, and who spent the window.
+
+<img src="docs/assets/usage-pace.png" width="70%" alt="Usage block: Claude 5h 84% with a pace tick, 24% ahead of pace, runs out ~19:21; this 5h: parser 52%, api-gateway 21%">
+
+</td>
+</tr>
+</table>
+
 ### New for the end of 2026
 
 <table>
@@ -93,7 +128,7 @@ with a CLI for Linux.
 | Flip an agent's switch off in **Settings ▸ Agents** | Shows what it will take out of that agent's settings, then removes only AgentBar's own entries — and leaves them out from then on |
 | `agentbar report --agent aider --name Aider --state tool --label Editing --pid $$` | Any tool you run joins the bar under its own name and mark — wrap it in a few lines, no Swift |
 | **Your Day…** in the menu or the island's ⋯ | Your day, week or month with your agents on one card: who you were, agent time, the hours (a skyline for a week or a month), your top agent, what changed, your answers; copy it, post it, save it as a video, or print it as a receipt |
-| Click the cup in the island's footer | **Keep Mac Awake** while your agents work: the Mac stays up while a session runs and sleeps five minutes after its last turn. Right-click or hold for 15 or 30 minutes, an hour, two, until a time, or until you say. The time left counts down beside the cup and at the top of its menu, where Add 15 Minutes stretches a timed choice. The keyboard goes dark while you're away (and the screen can lock, if you switch that on), it can sleep the Mac when the agents finish, and Settings ▸ Awake Triggers starts it by itself when an agent works, on the charger, with a display, while an app runs, or while an app asks the Mac to stay awake (an export, a download). With the lid closed it keeps going, and when it ends the Mac goes to sleep instead of staying up in your bag |
+| Click the cup in the island's footer | **Keep Mac Awake** while your agents work: the Mac stays up while a session runs and sleeps five minutes after its last turn. Right-click or hold for 15 or 30 minutes, an hour, two, three, eight, a span you type, until a time, or until you say. The time left counts down beside the cup and at the top of its menu, where Add 15 Minutes and Add 1 Hour stretch a timed choice — and a timer that runs out while an agent still works holds on until it finishes. The keyboard goes dark while you're away (and the screen can lock, if you switch that on), it can sleep the Mac when the agents finish, and Settings ▸ Awake Triggers starts it by itself when an agent works, on the charger, with a display, while an app runs, or while an app asks the Mac to stay awake (an export, a download). With the lid closed it keeps going, and when it ends the Mac goes to sleep instead of staying up in your bag |
 | Drag a screenshot or a file onto a session in the island | Its path lands in that agent's prompt — pasted into the right tab, never with Return |
 | Let a quota window run hot | The meter says when it runs out at this pace — "out ~15:40" — when that is before it resets |
 | Right-click a session in the island | **Continue in** another agent: the launcher opens in the same project with a prompt that says where the work got to — Return is still yours |
@@ -141,9 +176,9 @@ finds it.
 
 ### What the installer changes (and how to undo it)
 
-AgentBar is local-only — no telemetry, and it talks to three places, two of which stay
-silent until you switch them on: the update check every few hours against GitHub Releases, and
-— only if you tick **Settings ▸ Usage** — Claude's own quota, from `api.anthropic.com`
+AgentBar is local-only — no telemetry. It checks GitHub Releases for updates every few
+hours; everything else stays silent until you switch it on. The first such switch is
+**Settings ▸ Usage**: Claude's own quota, from `api.anthropic.com`
 using the login Claude Code already stored, or from `claude.ai` if you sign in there.
 That switch reports what came back, in a sentence under itself, including every way it
 can fail; **Check now** asks again on the spot. The simplest way in is **Sign in to Claude…**, which opens claude.ai's own login
@@ -358,6 +393,17 @@ don't use. To undo a single change, copy the `.agentbar-bak-…` file back over 
   in the same project with that agent and a prompt that says where the work got to —
   your last prompt, the agent's last update, and "look at `git diff` first". You read
   it, you press Return; the first session is left exactly as it was.
+- **Usage Report** — click the meters in the island's footer, or **Usage Report…**
+  in the menu, and Your Day's window turns to a page of what the limits are doing
+  (when each resets, a burndown against an even pace) and what the agents spent:
+  today, the last 7 or 30 days, a bar for every day, and the models and projects it
+  went to. Spend is read from Claude Code's transcripts and Codex's rollouts on this
+  Mac and priced at API list prices — what the same work would cost on the API, not
+  what a plan bills; a model without a known price shows tokens, never a guessed
+  dollar figure. `agentbar usage` prints the same spend with a 30-day sparkline.
+  Two extras, both off until switched on: a banner when a limit runs out or comes
+  back **while you're away** (Settings ▸ Notifications), and a line when Anthropic,
+  OpenAI, GitHub or Cursor reports an outage on its status page (Settings ▸ Usage).
 - **Hand a file to an agent** — drag files, an image from the browser, or a
   screenshot thumbnail up to the notch and drop it on a session: its path goes into
   that agent's prompt, escaped the way Terminal escapes a dragged file. It is pasted
@@ -515,13 +561,14 @@ Notifications.
 
 The cup in the island's footer keeps the Mac up **while your agents work** and
 lets it sleep five minutes after their last turn. One click starts it, and a
-right-click or hold picks 15 or 30 minutes, an hour, two, until a time, or until
-you turn it off. No second keep-awake app to keep, and this one knows when
+right-click or hold picks 15 or 30 minutes, an hour, two, three, eight, **Other…**
+(hours and minutes you type, remembered for the next click), until a time, or until
+you turn it off. A countdown offers **Add 15 Minutes** and **Add 1 Hour**. No second keep-awake app to keep, and this one knows when
 the agents are done.
 
 - **Starts by itself, if you set it up.** In Settings ▸ Awake Triggers you can
   start it when an agent starts working, while the Mac is plugged in, while an
-  external display is connected, while an app you picked runs, or **while an app
+  external display is connected, while the CPU stays busy, while an app you picked runs, or **while an app
   asks the Mac to stay awake**: an editor exporting, a browser downloading,
   `caffeinate` in a terminal. The menu names the app holding it. System services
   and an agent's own `caffeinate` don't count. Every trigger is off until you
@@ -529,11 +576,20 @@ the agents are done.
   goes away.
 - **With the lid closed.** Off unless you switch it on, and it asks for your
   password each time. When it ends (the agents finish, the battery runs low, the
-  Mac gets hot, a countdown runs out, AgentBar quits), sleep comes back on. If the
+  Mac gets hot, a countdown runs out, AgentBar quits), sleep comes back on. On
+  battery it ends at the floor you set rather than pausing, so a closed Mac in a bag
+  sleeps instead of waiting for a charger. If the
   lid is shut by then, **the Mac goes to sleep instead of staying up in your
   bag**, unless it is running closed on an external display. If another app or
   `pmset` turns sleep back on underneath it, the menu and Settings say so, and
   one click starts it again.
+- **Doesn't cut off working agents.** A timer that runs out while an agent works
+  holds on until it finishes, and five minutes after: "Awake past 18:00 · 2 agents
+  still working". A request nobody answers holds it for half an hour at most. Switch
+  it off in Settings ▸ Keep Awake. When a timed mode ends it can also lock the
+  screen, or sleep once the agents are done; and, if you switch it on in Settings ▸
+  Notifications, a banner five minutes before the end offers **Add 1 Hour** or
+  **Let It Sleep** — only while an agent still works.
 - **Sleeps when the agents are done**, if you switch that on: once they finish
   and you've been away five minutes. It waits while another app asks the Mac to
   stay awake, so it never cuts an export or a download short.
@@ -1102,7 +1158,14 @@ the banner. Details in [SECURITY.md](SECURITY.md#approvals-on-the-phone).
 Tiny hook scripts (Node.js) write one JSON file per session to `~/.agentbar/state.d/`.
 The app watches that folder and renders. No sockets, no daemons; the only network
 traffic is the update check against GitHub Releases — plus, only if you switch
-**Settings ▸ Usage** on, Claude's quota from `api.anthropic.com` or `claude.ai`.
+**Settings ▸ Usage** on, Claude's quota from `api.anthropic.com` or `claude.ai`, and
+the public status pages of Anthropic, OpenAI, GitHub and Cursor (each its own switch).
+Three more switches on the same page, all off by default, ask for Gemini CLI's quota at
+`cloudcode-pa.googleapis.com`, Cursor's usage at `api2.cursor.sh` and Antigravity's
+quota at `daily-cloudcode-pa.googleapis.com` (`cloudcode-pa` for Google Cloud
+accounts), each with the login that tool stored on this Mac, never refreshed and never
+sent anywhere else.
+Spend in the usage report is read from the agents' own logs on this Mac.
 Permission approvals use two more folders of the same protocol: the blocking hook
 writes `requests.d/`, the app answers into `answers.d/`. The contract is
 [docs/protocol.md](docs/protocol.md); everything outside the Swift app (hooks,

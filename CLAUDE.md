@@ -49,7 +49,11 @@ open "build/AgentBar.app"
    schedule: a recap nobody asked for is a window unfolding on its own. A
    **Replay** (`ReplayTurn`, `WrapWindow+Replay`) plays inside that same window and
    only from a click — a row's **Replay Last Turn…** or Your Day's Share menu —
-   never from a link or a turn ending. `UpdatePrompt`
+   never from a link or a turn ending. **Session Details…** (`WrapWindow+Session`,
+   from a row's right-click) and **While You Were Away…** (`WrapWindow+Away`, from
+   a menu row) are pages of that same window, opened by those clicks only: no turn
+   ending, absence or link opens either, and nothing on them changes anything but
+   the Rewind page they lead to, which keeps its held button. `UpdatePrompt`
    answers a click on **Check for Updates…** (the click closes the menu that would
    have shown the answer) and nothing else: the daily check and the automatic
    install never open it. Settings is a
@@ -73,9 +77,14 @@ open "build/AgentBar.app"
    `LauncherPanel` is the third surface and the only one summoned by a keystroke.
    It earns that by the same test the banners do: it takes no space until asked,
    it appears only on a deliberate keypress, a menu click (**Continue in…**, the
-   `Handoff` of a session to another agent, is one), or an `agentbar://new-task`
+   `Handoff` of a session to another agent, is one; **Move to Its Own Worktree…**
+   on a collision, `Lanes`, is another, and the one `git worktree add` it runs
+   touches nothing in the checkout it leaves), or an `agentbar://new-task`
    link (Shortcuts, Raycast — see `URLCommands`; a link only fills it in, Return is
-   still yours), and it closes the instant it loses focus. No link may approve,
+   still yours), and it closes the instant it loses focus. Its list of running
+   sessions is a way to *go to* one, never to answer it: Return jumps only to a row
+   picked with the arrows (typing clears the pick), and the jump is
+   `AgentActions.focus`, the same path as a row click. No link may approve,
    deny, answer, defer, write a rule or change a setting: any web page can open one.
    A surface that can appear without being asked for, or that stays once you look
    away, does not belong here.
@@ -88,8 +97,9 @@ open "build/AgentBar.app"
    rule 3 violation, not a feature.
    **Take a break** (`BreakGame`, `HuntGame`, `IslandController+Game`) is the island
    itself, opened into one of two small games (`GameChoice`: the space bugs, or Bug
-   Hunt) — not a new surface — and only from a click on the island's ⋯ menu or its
-   joystick. Both are `IslandGame`s under the same contract. It takes the keyboard the way a denial note does and gives it
+   Hunt) — not a new surface — and only from a click on the island's ⋯ menu, or on its
+   joystick while a game is put aside (since v2 the footer's corner holds the stop
+   button instead). Both are `IslandGame`s under the same contract. It takes the keyboard the way a denial note does and gives it
    back on Esc or Close; it pauses the moment the panel loses the keyboard, and it
    steps aside the instant something new waits on the person, showing the rows with
    that request in them. Closed, paused or yielded, its clock does not run.
@@ -149,15 +159,22 @@ open "build/AgentBar.app"
    start there. Rules own a Settings page (`RulesView`, `RuleSheet`), and that sheet
    spends most of its room on the rule's edges rather than on its fields.
 4. Hooks must never block the host agent: async, atomic writes, exit fast.
-   Sole exception: `permission.js` blocks while the session is already waiting on
-   the human, and must always time out silently to the normal terminal prompt.
+   Two exceptions, both bounded. `permission.js` blocks while the session is already
+   waiting on the human, and must always time out silently to the normal terminal
+   prompt. And since v2 the rewind snapshot taken before a **risky shell command**
+   (`Scripts/hooks/snapshot.js`, its table only) runs synchronously, because a
+   snapshot that races `rm -rf` saves nothing: it gets at most 300 ms, and over
+   budget it is abandoned, the command noted "unprotected" on the tape, and the hook
+   exits as if it had never tried. A turn's snapshot always runs detached.
 5. Adding an agent: entry in `Agents.swift`, sprite in `Sources/AgentBar/Sprites/`,
    optional hook dir in `Scripts/hooks/<agent>/` plus its installer step in
    `HookInstaller.swift` AND the Linux CLI's `install-hooks`, and the agent id in
    the `docs/protocol.md` list, the README agent table, and the agent list above.
    If it gets hooks it also needs a row in the `Diagnostics.integrations` table AND
-   the Linux `doctor`'s — otherwise diagnostics reports a clean bill of health for
-   an integration it never looked at — and its events in `HookWiring.swift`, the
+   the Linux `doctor`'s, with its `guards` (what a stop, rewind, tripwires and decoys
+   cover for it; `Tests/Fixtures/protection-guards` holds both sides to the same
+   answer) — otherwise diagnostics reports a clean bill of health for
+   an integration it never looked at, and the Protection page a guard it never checked — and its events in `HookWiring.swift`, the
    CLI's `HOOK_WIRING` and `Tests/Fixtures/hook-wiring/cases.json`, the one table
    each installer writes from and each doctor checks against. Nothing else should need touching.
    An agent without an entry renders generically (a monogram plus its `agent_name`),

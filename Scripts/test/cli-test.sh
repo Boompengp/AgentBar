@@ -515,6 +515,22 @@ check "forget leaves only its checkpoint"   '[ "$(wc -l < "$LEDGER" | tr -d " ")
 OUT="$("$CLI" ledger verify)"
 check "verify reports the emptying"        'echo "$OUT" | grep -q "emptied by agentbar forget"'
 
+# The v2 kinds (rewind, stop, resume, trip, tamper): counted by what they record and
+# named in the verdict; one that does not say what it claims is a gap, never a break.
+V2="$TESTROOT/v2-ledger.jsonl"
+"$NODE" -e 'const f=require(process.argv[1]);const c=f.cases.find((x)=>x.name===process.argv[2]);process.stdout.write(c.lines.map((l)=>l+"\n").join(""))' \
+  "$PWD/Tests/Fixtures/ledger-chain/cases.json" "v2 event rows the CLI wrote" > "$V2"
+OUT="$("$CLI" ledger verify "$V2")"; RC=$?
+check "v2 rows verify as linked, unsealed (2)" '[ "$RC" = "2" ]'
+check "v2 rows are named by kind"          'echo "$OUT" | grep -q "6 rows (1 decision, 1 rewind, 1 stop, 1 resume, 1 trip, 1 hook change)"'
+OUT="$("$CLI" ledger verify "$V2" --json)"
+check "verify --json counts the kinds"     'echo "$OUT" | grep -q "\"tamper\": 1" && echo "$OUT" | grep -q "\"events\": 5"'
+"$NODE" -e 'const f=require(process.argv[1]);const c=f.cases.find((x)=>x.name===process.argv[2]);process.stdout.write(c.lines.map((l)=>l+"\n").join(""))' \
+  "$PWD/Tests/Fixtures/ledger-chain/cases.json" "v2 event rows that do not say what they are" > "$V2"
+OUT="$("$CLI" ledger verify "$V2")"; RC=$?
+check "an event this version does not know is a gap" '[ "$RC" = "2" ] && echo "$OUT" | grep -q "records a \`teleport\` event this version does not know"'
+check "a tamper row without its file is a gap"       'echo "$OUT" | grep -q "records a tamper without its file or change"'
+
 # --- the journal lock (#28): the app prunes by read, write a copy, rename. A CLI
 # append landing between the read and the rename went into the file being replaced
 # and was lost. Both halves now flock `<journal>.lock`. The pruner below is the app's
@@ -1152,6 +1168,118 @@ check "install-hooks runs when AGENTBAR_HOME is the default spelled out" '[ "$RC
 FIXTURES_OUT="$("$NODE" --test Scripts/test/shared-fixtures.test.js 2>&1)"; FIXTURES_RC=$?
 [ "$FIXTURES_RC" -eq 0 ] || echo "$FIXTURES_OUT"
 check "shared fixtures: the CLI answers as the app does" '[ "$FIXTURES_RC" -eq 0 ]'
+
+# --- usage from the app's snapshot (UsageSnapshotFile) ---
+UROOT="$TESTROOT/usage-root"; mkdir -p "$UROOT"
+NOWMS=$(node -e 'console.log(Date.now())')
+cat > "$UROOT/usage.json" <<EOF
+{"v":1,"ts":$NOWMS,"providers":[{"provider":"Claude","text":"","stale":false,"asOf":$NOWMS,"note":"Extra usage \$12.40 of \$50 this month","windows":[{"name":"5h","usedPercent":84,"resetsAt":$((NOWMS+7200000)),"expired":false,"pace":{"expected":60,"delta":24,"runsOutAt":$((NOWMS+3600000)),"sentence":"x"},"spentBy":[{"label":"parser","percent":52}]}]},{"provider":"Codex","text":"","stale":true,"asOf":$((NOWMS-7200000)),"windows":[{"name":"5h","usedPercent":97,"resetsAt":$((NOWMS+1800000)),"expired":false}]}]}
+EOF
+UOUT="$(AGENTBAR_HOME="$UROOT" NO_COLOR=1 "$CLI" usage)"
+check "usage: the app's Claude windows show"        'echo "$UOUT" | grep -q "^Claude   5h"'
+check "usage: the bar carries the pace tick"         'echo "$UOUT" | grep -q "██████│"'
+check "usage: ahead of pace is said"                 'echo "$UOUT" | grep -q "24% ahead of pace · runs out ~"'
+check "usage: who spent the window"                  'echo "$UOUT" | grep -q "this 5h: parser 52%"'
+check "usage: stale numbers are dated"               'echo "$UOUT" | grep -q "^Codex    as of"'
+check "usage: --json is the app's snapshot"          'AGENTBAR_HOME="$UROOT" "$CLI" usage --json | grep -q "\"spentBy\""'
+node -e 'const f=process.argv[1];const o=JSON.parse(require("fs").readFileSync(f));o.ts-=11*60*1000;require("fs").writeFileSync(f,JSON.stringify(o))' "$UROOT/usage.json"
+check "usage: an old snapshot is not used"           '! AGENTBAR_HOME="$UROOT" NO_COLOR=1 "$CLI" usage | grep -q "this 5h"'
+
+# The tools the app asks over the network on a switch (ToolQuota): their rows come
+# through the same snapshot, a row without a meter says why, and a long name
+# widens its column instead of running into the meter.
+TROOT="$TESTROOT/usage-tools"; mkdir -p "$TROOT"
+cat > "$TROOT/usage.json" <<EOF
+{"v":1,"ts":$NOWMS,"providers":[{"provider":"Claude","text":"","stale":false,"asOf":$NOWMS,"windows":[{"name":"5h","usedPercent":20,"resetsAt":$((NOWMS+7200000)),"expired":false}]},{"provider":"Gemini","text":"","stale":false,"asOf":$NOWMS,"windows":[{"name":"Pro","usedPercent":40,"resetsAt":$((NOWMS+7200000)),"expired":false},{"name":"Flash Lite","usedPercent":5,"resetsAt":null,"expired":false}]},{"provider":"Cursor","text":"","stale":false,"asOf":$NOWMS,"note":"On-demand \$4 of \$20 this month","windows":[{"name":"month","usedPercent":62,"resetsAt":$((NOWMS+86400000*9)),"expired":false}]},{"provider":"Antigravity","text":"sign in to Antigravity again","note":"sign in to Antigravity again","stale":false,"asOf":null,"windows":[]}]}
+EOF
+TOUT="$(AGENTBAR_HOME="$TROOT" NO_COLOR=1 "$CLI" usage)"
+check "usage: Gemini's tiers show"                     'echo "$TOUT" | grep -q "^Gemini      Pro  .*60% left"'
+check "usage: a long window name keeps its column"     'echo "$TOUT" | grep -q "^            Flash Lite █.*95% left"'
+check "usage: Cursor's month and its on-demand note"   'echo "$TOUT" | grep -q "^Cursor      month .*38% left" && echo "$TOUT" | grep -qF "On-demand \$4 of \$20 this month"'
+check "usage: a tool with no number says why, once"    '[ "$(echo "$TOUT" | grep -c "sign in to Antigravity again")" -eq 1 ]'
+check "usage: Claude lines up with the wider column"   'echo "$TOUT" | grep -q "^Claude      5h  *█"'
+
+# --- session and report: one session at length, and while you were away -------------
+fresh_home
+REPO="$TESTROOT/away-repo.$$"; mkdir -p "$REPO"; (cd "$REPO" && git init -q && printf 'a\n' > a.txt)
+REPO="$(cd "$REPO" && pwd -P)"
+seed_session s-report question $$ "$REPO"
+node Scripts/hooks/snapshot.js run "{\"cwd\":\"$REPO\",\"session\":\"s-report\",\"agent\":\"claude\",\"reason\":\"turn\"}"
+printf 'a\nb\n' > "$REPO/a.txt"; printf 'new\n' > "$REPO/b.txt"
+# Through the engine, never a shell: the tape is what the hook saw.
+node -e 'require(process.argv[1]).onShell({cwd:process.argv[2],session:"s-report",agent:"claude",command:"git push origin main"})' "$PWD/Scripts/hooks/snapshot.js" "$REPO"
+NOW=$(date +%s)
+printf '{"v":1,"agent":"codex","sessionId":"h-done","project":"other","cwd":"/x","startedAt":%s,"endedAt":%s,"state":"done","decayed":false,"change":{"files":3,"added":9,"removed":2},"costUsd":0.5}\n' $((NOW-600)) $((NOW-60)) > "$HOME/.agentbar/history.jsonl"
+printf '{"v":1,"agent":"codex","sessionId":"h-old","project":"old","cwd":"/x","startedAt":1,"endedAt":%s,"state":"error","decayed":false}\n' $((NOW-3*86400)) >> "$HOME/.agentbar/history.jsonl"
+printf '{"v":1,"ts":%s,"sessionId":"h-done","shape":"bash:npm","decision":"allow","via":"rule","rule":"npm"}\n' $((NOW-120)) > "$HOME/.agentbar/decisions.jsonl"
+printf '{"v":1,"ts":%s,"sessionId":"s-report","shape":"bash:git","decision":"allow","via":"app","display":"Bash: git push"}\n' $((NOW-30)) >> "$HOME/.agentbar/decisions.jsonl"
+mkdir -p "$HOME/.agentbar/events.d"
+printf '{"ts":%s,"kind":"trip","wire":"loop","session":"s-report","count":8,"what":"npm test","action":"paused"}' "$((NOW-20))000" > "$HOME/.agentbar/events.d/$((NOW-20))000-1-trip.json"
+SOUT="$(NO_COLOR=1 "$CLI" session s-report 2>&1)"
+check "session: what this turn changed, file by file"  'echo "$SOUT" | grep -q "This turn: +2 −0 · 2 files" && echo "$SOUT" | grep -q "A .* b.txt"'
+check "session: the tape, a push flagged as not undone" 'echo "$SOUT" | grep -q "git push origin main" && echo "$SOUT" | grep -q "not undone by a rewind"'
+check "session: an unsealed trip still shows"          'echo "$SOUT" | grep -q "Loop: the same command ran 8 times in a row"'
+check "session: approvals, yours and your rules'"      'echo "$SOUT" | grep -q "Approvals: 1 by you, 0 by your rules"'
+jsget() { node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const o=JSON.parse(s);process.exit(eval(process.argv[1])?0:1)})' "$1"; }
+check "session: --json by a short id carries the files" '"$CLI" session s-repo --json | jsget "o.turn.total.files===2 && o.commands.length===1 && o.subject.id===\"s-report\""'
+"$CLI" session nope >/dev/null 2>&1; RC=$?
+check "session: an unknown id fails"                   '[ "$RC" -eq 1 ]'
+check "session: a finished one comes from the history" 'NO_COLOR=1 "$CLI" session h-done | grep -q "spent: \$0.50"'
+ROUT="$("$CLI" away --since 2h --json)"
+check "report: waiting first, then done, old left out" 'echo "$ROUT" | jsget "o.rows.map(r=>r.sessionId).join()===\"s-report,h-done\" && o.rows[0].outcome===\"waiting\""'
+check "report: rules, trips, files and spend"          'echo "$ROUT" | jsget "o.byRules===1 && o.byYou===1 && o.rows[0].trips.length===1 && o.filesChanged===3 && o.costUsd===0.5"'
+check "report: the text says who waits"                'NO_COLOR=1 "$CLI" away --since 2h | grep -q "waiting on you *proj"'
+"$CLI" away --since bogus >/dev/null 2>&1; RC=$?
+check "report: a span it cannot read is refused"       '[ "$RC" -eq 2 ]'
+check "away writes no session row"           '[ "$(ls "$HOME/.agentbar/state.d" | wc -l | tr -d " ")" -eq 1 ]'
+check "away --since night is a span"                 '"$CLI" away --since night --json | jsget "o.until > o.since"'
+
+# --- ports: the dev servers a session started, matched by ancestry or directory.
+# A real listener, started from this shell: this shell is its parent, so a row with
+# pid $$ is the agent above it.
+LSOF_PARSED="$(node -e 'const m=require(process.argv[1]);console.log(JSON.stringify(m.parseLsofListeners("p10\nf5\nn*:5173\nf6\nn[::1]:5173\np11\nn127.0.0.1:3000\n")))' "$PWD/$CLI")"
+check "ports: lsof records parse, one per process and port" '[ "$LSOF_PARSED" = "[{\"pid\":10,\"port\":5173},{\"pid\":11,\"port\":3000}]" ]'
+PORT_MATCH="$(node -e 'const m=require(process.argv[1]);console.log(JSON.stringify(m.matchPorts([{pid:30,port:5173,cwd:null},{pid:31,port:8080,cwd:"/w/shop/web"},{pid:10,port:4096,cwd:null},{pid:30,port:60000,cwd:null}],[{id:"a",pid:10,cwd:"/w/api",ts:1},{id:"b",pid:20,cwd:"/w/shop",ts:1}],{30:25,25:10,10:1,31:1},"/home/x")))' "$PWD/$CLI")"
+check "ports: ancestry, then directory; the agent's own and ephemeral ports skipped" '[ "$PORT_MATCH" = "{\"a\":[5173],\"b\":[8080]}" ]'
+if command -v lsof >/dev/null 2>&1; then
+  fresh_home
+  PDIR="$TESTROOT/devsrv"; mkdir -p "$PDIR"; PDIR="$(cd "$PDIR" && pwd -P)"
+  ( cd "$PDIR" && exec node -e '
+    const net=require("net");
+    const tryPort=(n)=>{const s=net.createServer();s.once("error",()=>tryPort(n+1));
+      s.listen(n,"127.0.0.1",()=>{require("fs").writeFileSync(process.argv[1],String(n));});};
+    tryPort(20000+Math.floor(Math.random()*20000));
+    setTimeout(()=>process.exit(0),30000);' "$TESTROOT/port" ) &
+  SRV=$!
+  for _ in $(seq 1 50); do [ -s "$TESTROOT/port" ] && break; sleep 0.1; done
+  PORT="$(cat "$TESTROOT/port" 2>/dev/null)"
+  seed_session anc tool $$ "/nowhere"
+  check "ports: a server under the agent is its"       '"$CLI" ports --json | node -e "const r=JSON.parse(require(\"fs\").readFileSync(0));process.exit(r.find(x=>x.id===\"anc\").ports.includes($PORT)?0:1)"'
+  check "ports: text says where to open it"            'NO_COLOR=1 "$CLI" ports | grep -q "http://localhost:$PORT"'
+  fresh_home
+  sleep 30 & SLEEPER=$!
+  seed_session bydir tool $SLEEPER "$PDIR"
+  check "ports: a detached server is matched by its directory" '"$CLI" ports --json | grep -q "$PORT"'
+  fresh_home
+  seed_session itself tool $SRV "/nowhere"
+  check "ports: the agent's own socket is not a dev server" '! "$CLI" ports --json | grep -q "$PORT"'
+  kill $SRV $SLEEPER 2>/dev/null; wait $SRV $SLEEPER 2>/dev/null
+else
+  echo "skip ports: no lsof"
+fi
+fresh_home
+check "ports: no sessions says so"                    'NO_COLOR=1 "$CLI" ports | grep -q "No active sessions"'
+
+# --- focus: the jump, through the app's link; --dry-run says which link.
+fresh_home
+seed_session f1 tool $$
+printf '{"agent":"codex","state":"tool","project":"webshop","cwd":"","pid":%s,"started":true,"prompt":"fix the auth bug","ts":%s}' $$ "$(date +%s)" > "$HOME/.agentbar/state.d/f2.json"
+check "focus: words find the session"                 '[ "$("$CLI" focus web --dry-run)" = "agentbar://focus?session=f2" ]'
+check "focus: the prompt is searched too"             '[ "$("$CLI" focus auth --dry-run)" = "agentbar://focus?session=f2" ]'
+check "focus: an exact id wins"                       '[ "$("$CLI" focus f1 --dry-run)" = "agentbar://focus?session=f1" ]'
+check "focus: nothing named is the one that needs you" '[ "$("$CLI" focus --dry-run)" = "agentbar://focus" ]'
+check "focus: no match fails"                         '! "$CLI" focus zebra --dry-run 2>/dev/null'
+check "help lists ports and focus"                    '"$CLI" help | grep -q "agentbar ports" && "$CLI" help | grep -q "agentbar focus"'
 
 echo "---"
 echo "$pass passed, $fail failed"

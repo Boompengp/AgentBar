@@ -115,7 +115,14 @@ final class IslandRowView: NSView {
 
         let spacer = NSView()
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let top = NSStackView(views: [title, spacer, chips])
+        // Rewind, as quiet text beside the chips: when the last point was taken and
+        // what this turn changed. A click goes to the Rewind page; nothing more here.
+        var topViews: [NSView] = [title, spacer]
+        if let line = RewindLine(session: session) { topViews.append(line) }
+        // A dev server it started: `localhost:5173`, a click from the browser.
+        if let port = PortLine.make(ports: AgentPortsCache.shared.ports(for: session)) { topViews.append(port) }
+        topViews.append(chips)
+        let top = NSStackView(views: topViews)
         top.orientation = .horizontal
         top.spacing = 8
 
@@ -257,6 +264,10 @@ final class IslandRowView: NSView {
         title.maximumNumberOfLines = 1
         title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         title.translatesAutoresizingMaskIntoConstraints = false
+        // The dev server, ahead of the chips: quiet text, at most one port shown.
+        if let port = PortLine.make(ports: AgentPortsCache.shared.ports(for: session), size: 9) {
+            chips.insertArrangedSubview(port, at: 0)
+        }
         chips.translatesAutoresizingMaskIntoConstraints = false
 
         addSubview(markView)
@@ -541,11 +552,16 @@ final class IslandRowView: NSView {
     override func mouseUp(with event: NSEvent) { onClick(session) }
 
     /// Right-click or control-click: carry this session's work over to another
-    /// agent, or watch its last turn played back (`ReplayMenu`).
+    /// agent, watch its last turn played back (`ReplayMenu`), go back to an
+    /// earlier point of its project (`RewindMenu`), read it at length
+    /// (`SessionMenu`, the Session page) — and, while it collides with another
+    /// session, move it to a worktree of its own (`LaneMenu`).
     override func menu(for event: NSEvent) -> NSMenu? {
         let handoff = HandoffMenu.shared.menu(for: session,
                                               runningOut: Handoff.runningOut(session, readings: UsageCenter.shared.readings))
-        return ReplayMenu.shared.adding(to: handoff, for: session)
+        let menu = RewindMenu.shared.adding(to: ReplayMenu.shared.adding(to: handoff, for: session), for: session)
+        // A colliding row can be moved out of the shared checkout (`Lanes`).
+        return LaneMenu.shared.adding(to: SessionMenu.adding(to: menu, for: session), for: session)
     }
 
     override func accessibilityPerformPress() -> Bool {

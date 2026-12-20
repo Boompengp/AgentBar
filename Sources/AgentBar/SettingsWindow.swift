@@ -26,7 +26,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         case general
         case keepAwake = "keep-awake"
         case awakeTriggers = "awake-triggers"
-        case agents, notifications, shortcuts, usage, approvals, rules, phone
+        case agents, notifications, shortcuts, usage, approvals, rules, protection, phone
         // Spelled the way `agentbar://settings/claude-code` reads: links are lowercase.
         case claudeCode = "claude-code"
         case diagnostics
@@ -43,6 +43,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             case .usage:       return "Usage"
             case .approvals:   return "Approvals"
             case .rules:       return "Rules"
+            case .protection:  return "Protection"
             case .phone:       return "Phone"
             case .claudeCode:  return "Claude Code"
             case .diagnostics: return "Diagnostics"
@@ -68,6 +69,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             // The one page where something acts on your behalf, so it does not
             // share a colour with the page that only remembers.
             case .rules:         return .systemIndigo
+            // The one page about what gives way when an agent goes wrong.
+            case .protection:    return .systemMint
             // The one page that sends anything off the Mac.
             case .phone:         return .systemPurple
             // Claude's own colour: the one page about one vendor says whose it is.
@@ -88,6 +91,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             case .usage:       return "speedometer"
             case .approvals:   return "checkmark.shield"
             case .rules:       return "list.bullet.rectangle"
+            case .protection:  return "lock.shield"
             case .phone:       return "iphone"
             case .claudeCode:  return "sparkle"
             case .diagnostics: return "stethoscope"
@@ -127,6 +131,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     private var budgetField: NSTextField!
     private var modBandBox: NSSwitch!
     private var diagnostics: DiagnosticsView!
+    private var protection: ProtectionView!
+    private var ledgerVerify: LedgerVerifyView!
     private var configChangesButton: NSButton!
     /// The Agents card, rebuilt by `syncAgents` — its subtitles say each agent's
     /// state, and a row's subtitle is fixed once the row is made.
@@ -159,6 +165,9 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     private var notifyFailuresBox: NSSwitch!
     private var notifyQuietBox: NSSwitch!
     private var notifyCollisionsBox: NSSwitch!
+    private var notifyLimitsBox: NSSwitch!
+    private var providerStatusBox: NSSwitch!
+    private var notifyAwakeBox: NSSwitch!
     private var autoUpdateBox: NSSwitch!
 
     var sidebarItems: [SidebarItem] = []
@@ -182,6 +191,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     private let keepAwake = KeepAwakeSettingsPage()
     private let awakeTriggers = KeepAwakeTriggersPage()
     private let phone = PhonePage()
+    private let toolQuotas = ToolQuotaSettings()
     private var decisionWeek: DecisionWeekView!
     private var notifySettingsButton: NSButton!
     private var notifyTestButton: NSButton!
@@ -194,6 +204,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         // looking at.
         ClaudeQuota.shared.onStatus = { [weak self] in self?.syncQuota() }
         ClaudeWebQuota.shared.onStatus = { [weak self] in self?.syncQuota() }
+        toolQuotas.attach()
         watchNotes()
         reload()
         NSApp.activate(ignoringOtherApps: true)
@@ -441,6 +452,10 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
                                                action: #selector(toggleNotifications(_:)))
         notifyCollisionsBox = SettingsChrome.toggle(target: self,
                                                     action: #selector(toggleNotifications(_:)))
+        notifyLimitsBox = SettingsChrome.toggle(target: self,
+                                                action: #selector(toggleNotifications(_:)))
+        providerStatusBox = SettingsChrome.toggle(target: self, action: #selector(toggleProviderStatus(_:)))
+        notifyAwakeBox = SettingsChrome.toggle(target: self, action: #selector(toggleNotifications(_:)))
         notifyCaption = SettingsChrome.caption(Self.notifyCaptionText)
         // Telling someone where a switch lives is not the same as taking them there.
         // Shown only when macOS has actually refused, so it is never a button that
@@ -490,6 +505,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         keepAwake.onChange = { [weak self] in self?.onChange?() }
         awakeTriggers.onChange = { [weak self] in self?.onChange?() }
         phone.onChange = { [weak self] in self?.onChange?() }
+        toolQuotas.onChange = { [weak self] in self?.onChange?() }
         rulesView = RulesView()
         // A rule changed on the Rules page is a rule the week reads, so the week
         // is redrawn with it.
@@ -512,6 +528,10 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
 
         diagnostics = DiagnosticsView()
         diagnostics.onResize = { [weak self] in self?.refit() }
+        protection = ProtectionView()
+        protection.onResize = { [weak self] in self?.refit() }
+        ledgerVerify = LedgerVerifyView()
+        ledgerVerify.onResize = { [weak self] in self?.refit() }
         configChangesButton = SettingsChrome.smallButton("Show changes…", target: self,
                                                          action: #selector(showConfigChanges))
         configChangesButton.toolTip = "What AgentBar wrote into each agent's settings, as a "
@@ -647,6 +667,11 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
                                        control: notifyQuietBox),
                     SettingsChrome.row("When two sessions start editing one file, and you're away",
                                        control: notifyCollisionsBox),
+                    SettingsChrome.row("When a usage limit runs out or comes back, and you're away",
+                                       control: notifyLimitsBox),
+                    SettingsChrome.row("When Keep Awake is about to end while an agent works",
+                                       "Five minutes before, with Add 1 Hour and Let It Sleep.",
+                                       control: notifyAwakeBox),
                 ]),
                 SettingsChrome.card([
                     SettingsChrome.noteRow(notifyCaption),
@@ -689,15 +714,24 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
                 SettingsChrome.card([
                     SettingsChrome.row("Ask Anthropic for Claude's usage",
                                        "Claude keeps its percentages on its own servers. Sign "
-                                       + "in once and AgentBar asks every five minutes — the "
-                                       + "only network call it makes besides checking for "
-                                       + "updates.",
+                                       + "in once and AgentBar asks every five minutes. Off, "
+                                       + "it makes no call for usage at all.",
                                        control: claudeQuotaBox),
                     SettingsChrome.noteRow(quotaStatus),
                     SettingsChrome.customRow(buttonRow([quotaConnect, quotaCheck, quotaToken])),
                 ]),
                 SettingsChrome.header("Codex and Copilot need none of this — both are read "
                                       + "off this Mac."),
+            ])
+            add(toolQuotas.views)
+            add([
+                SettingsChrome.card([
+                    SettingsChrome.row("Show when a provider is having an outage",
+                                       "Asks the public status pages of Anthropic, OpenAI, GitHub "
+                                       + "and Cursor every five minutes. Shown in the usage report "
+                                       + "and the menu only while something is wrong.",
+                                       control: providerStatusBox),
+                ]),
                 SettingsChrome.card([
                     // Titled alone, like the quiet flag: the field is wider than the
                     // switch the caption column leaves room for.
@@ -736,6 +770,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
                                        + "asked and who answered — as a spreadsheet you can "
                                        + "hand to somebody who was not there.",
                                        control: exportButton),
+                    SettingsChrome.customRow(ledgerVerify, height: SettingsChrome.rowHeight + 20),
                 ]),
                 SettingsChrome.header("Kept in ~/.agentbar/decisions.jsonl, on this Mac and "
                                       + "sent nowhere; `agentbar forget` empties it. It is "
@@ -803,6 +838,14 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             ])
         case .whatsNew:
             add([whatsNewHost])
+        case .protection:
+            add([
+                SettingsChrome.card([SettingsChrome.customRow(protection)]),
+                SettingsChrome.header("What happens when you press stop, when an agent loops, or when a "
+                                      + "decoy secret turns up in its output — and where an agent lets a "
+                                      + "call through anyway. Read from each agent's settings; nothing here "
+                                      + "changes them. `agentbar doctor --protection` says the same."),
+            ])
         case .diagnostics:
             add([
                 SettingsChrome.card([SettingsChrome.customRow(diagnostics)]),
@@ -863,7 +906,9 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         guard let window else { return }
         // Not the release notes: they are a document, and the one page meant to
         // scroll. Sized by them, every other page would sit above a field of nothing.
-        let tallest = pageViews.filter { $0.key != .whatsNew }.values.map { view -> CGFloat in
+        // Protection neither: it is a row per agent on this Mac, as long as the
+        // machine is, and reads as a report that scrolls.
+        let tallest = pageViews.filter { $0.key != .whatsNew && $0.key != .protection }.values.map { view -> CGFloat in
             view.layoutSubtreeIfNeeded()
             return view.fittingSize.height
         }.max() ?? 0
@@ -965,15 +1010,20 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         keepAwake.reload()
         awakeTriggers.reload()
         phone.reload()
+        toolQuotas.reload()
         notifyApprovalsBox.state = Notifier.Prefs.approvals ? .on : .off
         notifyFailuresBox.state = Notifier.Prefs.failures ? .on : .off
         notifyQuietBox.state = Notifier.Prefs.quiet ? .on : .off
         notifyCollisionsBox.state = Notifier.Prefs.collisions ? .on : .off
+        notifyLimitsBox.state = Notifier.Prefs.limits ? .on : .off
+        providerStatusBox.state = ProviderStatus.enabled ? .on : .off
+        notifyAwakeBox.state = Notifier.Prefs.awakeEnding ? .on : .off
         notifyTestButton.isEnabled = Notifier.Prefs.anyEnabled
         syncNotificationCaption()
         // Re-run on every show: the answer changes with what the user did outside
         // this window — installed an agent, upgraded node, granted Accessibility.
         diagnostics.refresh()
+        protection.refresh()
         syncAgents()
         syncWhatsNew(markingSeen: page == .whatsNew && window?.isVisible == true)
         syncRecorderState()
@@ -1387,6 +1437,11 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     /// Turning either switch on asks macOS for permission the first time. A refusal
     /// un-ticks the box rather than leaving a setting that quietly does nothing, and
     /// the caption says where to change your mind.
+    @objc private func toggleProviderStatus(_ sender: NSSwitch) {
+        ProviderStatus.enabled = sender.state == .on
+        ProviderStatus.shared.sync()
+    }
+
     @objc private func toggleNotifications(_ sender: NSSwitch) {
         let turningOn = sender.state == .on
         // One selector, four boxes: the sender says which preference it owns, so
@@ -1397,6 +1452,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             case self.notifyApprovalsBox: Notifier.Prefs.approvals = on
             case self.notifyFailuresBox: Notifier.Prefs.failures = on
             case self.notifyCollisionsBox: Notifier.Prefs.collisions = on
+            case self.notifyLimitsBox: Notifier.Prefs.limits = on
+            case self.notifyAwakeBox: Notifier.Prefs.awakeEnding = on
             default: Notifier.Prefs.quiet = on
             }
         }
@@ -1594,6 +1651,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         cancelCaptures()
         ClaudeQuota.shared.onStatus = nil
         ClaudeWebQuota.shared.onStatus = nil
+        toolQuotas.detach()
         stopWatchingNotes()
     }
 
@@ -1638,6 +1696,9 @@ extension SettingsWindow {
     func renderPageForVerification(_ page: Page, to url: URL) -> Bool {
         if window == nil { build() }
         reload()
+        // The one page that reads in the background: drawn with its answer, not
+        // with "Checking…".
+        if page == .protection { protection.apply(Protection.run()) }
         select(page)
         // The frame view, not the content view: the title bar is where the bug
         // that needed looking at lived, and a render that crops it off cannot

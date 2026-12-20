@@ -37,7 +37,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.sessions.filter { $0.state.waitsOnHuman }.count ?? 1
         }
         AgentActions.currentSessions = { [weak self] in self?.sessions ?? [] }
-        WrapWindow.shared.moreItems = { ReplayMenu.shared.items(for: $0) }
+        WrapWindow.shared.moreItems = { ReplayMenu.shared.items(for: $0) + [MenuBuilder.awayReportRow()] }
+        // When the person last left the Mac, for the report's "Since you left".
+        AwaySpans.shared.start()
 
         URLCommands.sessions = { [weak self] in self?.sessions ?? [] }
         store.onChange = { [weak self] sessions in
@@ -57,9 +59,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             WorkDiff.shared.observe(sessions)
             self.history.observe(sessions)
             Notifier.shared.observe(sessions)
+            BurnWire.shared.observe(sessions)
+            UsageAttribution.shared.observe(sessions)
             // The real sessions, before any demo is merged: a made-up request must
             // never hold the Mac awake.
             KeepAwake.shared.observe(sessions)
+            // Which dev servers the sessions started; scans only while there are any.
+            AgentPortsCache.shared.observe(sessions)
             self.controller.apply(DemoApproval.shared.merged(sessions))
             let requests = DemoApproval.shared.merged(self.requestStore.requests)
             self.islands.forEach { $0.apply(sessions: DemoApproval.shared.merged(sessions), requests: requests) }
@@ -78,6 +84,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // The launcher reads the same poll every other surface does, rather than
         // going to disk for a session list of its own.
         LauncherPanel.sessions = { [weak self] in self?.sessions ?? [] }
+        LauncherPanel.requests = { [weak self] in self?.requestStore.requests ?? [] }
+        AgentPortsCache.shared.sessions = { [weak self] in self?.sessions ?? [] }
+        AgentPortsCache.shared.start()
         TodayStripView.onChange = { [weak self] in
             self?.islands.forEach { $0.settingsChanged() }
         }
@@ -126,10 +135,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         store.start()
         requestStore.start()
         SoundCenter.shared.start()
+        // Rewind: facts from hooks and the CLI sealed into the ledger, and the daily
+        // prune of old points. Neither shows anything.
+        EventsIngest.shared.start()
+        HookTamper.startWatching()
+        RewindHousekeeping.start()
+        PauseSwitch.shared.start()
         UsageCenter.shared.onChange = { [weak self] in
             self?.islands.forEach { $0.usageChanged() } // re-render the footer's usage line
+            Notifier.shared.usageChanged(UsageCenter.shared.readings)
+            NotificationCenter.default.post(name: UsagePane.changed, object: nil)
         }
+        ProviderStatus.shared.onChange = {
+            NotificationCenter.default.post(name: UsagePane.changed, object: nil)
+        }
+        ProviderStatus.shared.sync()
         UsageCenter.shared.start()
+        // What the logs say was spent, day by day. Local files only; the first pass
+        // reads weeks of transcripts on a background queue and is remembered.
+        CostLedger.shared.onChange = {
+            NotificationCenter.default.post(name: UsagePane.changed, object: nil)
+        }
+        CostLedger.shared.start()
 
         // Settings changes fan out from here — the surfaces never reach into
         // each other. (One closure, single-assignment: this is the only owner.)

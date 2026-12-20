@@ -137,6 +137,9 @@ final class IslandController: NSObject {
 
     var mark: NSImage?
     var word = ""
+    /// The hand-off walk on screen, if one is (`IslandController+Handoff`).
+    var handoffWalk: HandoffWalkView?
+    var handoffWalker: String?
 
     static let expandedWidth: CGFloat = 460
     /// Deliberately small. The collapsed island is a glance, not a panel — anything
@@ -202,6 +205,30 @@ final class IslandController: NSObject {
         NotificationCenter.default.addObserver(
             self, selector: #selector(surroundingsChanged),
             name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        // The hero row's rewind line arrives off the main queue; redraw the open panel
+        // once when it changes, never a collapsed one (nothing there shows it).
+        // Stopped and resumed — from here, the menu or a terminal — morph the island:
+        // closing's curve into the stopped line, opening's back out of it.
+        NotificationCenter.default.addObserver(forName: PauseSwitch.didChange, object: nil, queue: .main) {
+            [weak self] _ in self?.layout(animated: true, force: true)
+        }
+        NotificationCenter.default.addObserver(forName: RewindStatusCache.didChange, object: nil, queue: .main) {
+            [weak self] _ in
+            guard let self, self.mode == .expanded, self.flash == nil else { return }
+            self.layout(animated: false)
+        }
+        // A dev server came or went: the row's `localhost:5173` follows it.
+        NotificationCenter.default.addObserver(forName: AgentPortsCache.didChange, object: nil, queue: .main) {
+            [weak self] _ in
+            guard let self, self.mode == .expanded, self.flash == nil else { return }
+            self.layout(animated: false)
+        }
+        NotificationCenter.default.addObserver(forName: Handoff.didContinue, object: nil, queue: .main) {
+            [weak self] note in
+            guard let source = note.userInfo?[Handoff.sessionKey] as? String,
+                  let target = note.userInfo?[Handoff.agentKey] as? String else { return }
+            self?.walkHandoff(from: source, to: target)
+        }
         pointerTimer = Timer.scheduledTimer(withTimeInterval: 0.12, repeats: true) {
             [weak self] _ in self?.checkPointer()
         }
@@ -263,6 +290,7 @@ final class IslandController: NSObject {
     /// part of it, and "needs approval" was already wider than that.
     var pillText: String {
         if let flash { return flash.text }
+        if PauseSwitch.shared.isPaused { return "stopped" }
         if let recap = awayWatch.current { return recap.pill }
         switch visibleSessions.first?.state {
         case .permission: return "approve?"
@@ -281,6 +309,7 @@ final class IslandController: NSObject {
         elapsedTimer = nil
         mascot.sink(sinkName, nil)
         personality.endGreeting()
+        handoffWalk?.cancel()
         // Anything typed or played here belongs to a panel that is about to go.
         // The app from before gets the keys back only from a panel that has them: a
         // place unticked in Settings must not bring a terminal in front of it.

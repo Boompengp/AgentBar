@@ -3,10 +3,145 @@
 All notable changes to AgentBar are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 1.72.0 - 2026-12-19
+
+### Added
+
+- **`agentbar mcp`**, a read-only MCP server on stdio: an agent, or Raycast's AI,
+  can ask for your sessions, limits and spend, recent approval decisions, rewind
+  points, collisions, tripwire trips and whether you pressed stop. It cannot
+  approve, answer, stop, rewind or change anything.
+  `claude mcp add agentbar -- agentbar mcp`.
+- **Protection page.** Settings ▸ Protection and `agentbar doctor --protection` show,
+  for each agent on this Mac, what a stop, rewind, tripwires and decoy secrets
+  cover, and where a call still gets through: Claude Code settings an agent can
+  edit, Codex hooks nobody accepted, Copilot's hook timeout, Grok Build without
+  `failClosed`. Each comes with a one-line fix.
+- **Hooks changed underneath.** Both installers remember AgentBar's own hook entries
+  in each agent's config. If something removes or edits them, the Protection page
+  says so, and the change goes into the sealed record once, as a `tamper` row.
+- **Verify the record.** `agentbar ledger verify` and a new **Verify** button on
+  Settings ▸ Approvals read rewind, stop, resume, trip and tamper rows by kind and
+  count them. A row that doesn't say what it claims to is reported as unproven, not
+  as tampering.
+- **Jump to any session from the launcher.** The sessions already running are listed
+  under the launcher's field, and typing filters them by project, agent, branch or
+  prompt. Pick one with ↓ and press Return to bring its terminal forward, or click
+  it. Return still starts a task unless you picked a session; projects move to ⌥↑↓
+  while sessions are listed.
+- **The dev servers your agents started.** A session that started one shows
+  `localhost:5173` on its row, and a click opens it in your browser; the menu gets
+  an Open localhost:5173 line under the row. AgentBar finds the server by its
+  process tree, or by the project folder for one that was detached.
+- **`agentbar ports`** lists each session's dev servers, and **`agentbar focus`**
+  brings a session's terminal forward by id or by words from its project or prompt.
+  It answers nothing.
+- **Gemini CLI, Cursor and Antigravity quotas** show as meters beside Claude and
+  Codex, in the menu, on the island and in `agentbar usage`. Each has its own switch
+  on Settings ▸ Usage, off by default, and the caption names the one host it calls.
+  Each tool is asked with the login it saved for itself, never a browser's, and the
+  editors' databases are opened read-only. An expired login is never sent or
+  renewed: the row says "sign in to <tool> again" until the tool renews it.
+- **Session Details…**: right-click a session for a page in Your Day's window with
+  what it changed, file by file (this turn or since it began), its rewind points,
+  the commands it ran with pushes and unprotected risky commands marked, the stops
+  and trips that hit it, its approvals and what it cost. Going back is still the
+  held Rewind button.
+- **While You Were Away…**: a report over the span since you left, overnight or the
+  last 24 hours: which sessions finished, failed or wait on you, the files they
+  changed, what your rules answered, what tripped and what it cost. Opened only from
+  the menu; it copies as an image, without project names unless you ask.
+- **`agentbar session <id>`** and **`agentbar away [--since night|8h|DATE]`** print the same two pages.
+- **Move to Its Own Worktree…** on a collision: when two agents collide,
+  right-click the collision (or the row) and AgentBar makes a worktree beside the
+  repo on a new `lane/…` branch from the last commit, then opens the launcher there
+  with the same agent and a prompt saying why. Nothing in your checkout changes,
+  uncommitted work stays where it is, and the session keeps running.
+- **`agentbar lane <session> [--yes]`**: the same move from the command line, a dry
+  run until `--yes`, and it prints the diff, merge and `worktree remove` commands
+  for later.
+- **A Raycast extension** (`integrations/raycast`): **Agents** lists your sessions,
+  the waiting ones first, and Enter jumps to the session; **Usage** shows limits and
+  spend; **New Task** fills in the launcher, and nothing starts until you press
+  Return.
+
+## 1.71.1 - 2026-12-19
+
+### Added
+
+- **Right-click the meters for the details**, the way the cup gives its modes:
+  every limit with its reset and pace, spend today, for 7 and for 30 days, where
+  most of it went, and **Usage Report…**. A click still opens the report.
 
 ### Fixed
 
+- **The Usage Report's Models and Projects no longer run into each other** in a
+  narrow window: a long name stays on one line and ends in an ellipsis. Models read
+  as "Opus 5.5" rather than "claude-opus-5-5".
+- **Work in a subagent's worktree counts under its repository**, not under the
+  worktree's generated name. The spend is read again once to file it there.
+
+## 1.71.0 - 2026-12-19
+
+### Added
+
+- **Usage Report.** A click on the island's meters, or **Usage Report…** in the
+  menu, opens a page in Your Day's window with what the limits are doing and what
+  the agents spent: today, the last 7 or 30 days, a bar for every day (point at
+  one for its figures), the models and projects it went to, and beside each limit
+  how it burned down against an even pace, with the reset counted down. Spend is
+  read from Claude Code's transcripts and Codex's logs on this Mac and priced at
+  API list prices — what the same work would cost on the API, for every session,
+  with or without the mod. Models without a known price are counted in tokens and
+  left out of the dollars, and the page says so. The first read covers five weeks
+  of logs on a background queue and is remembered in `~/.agentbar/cost.json`;
+  after that only what the logs gained is read.
+- **`agentbar usage` shows spend** under the limits: today, 7 and 30 days, a
+  30-day sparkline and where most of it went; `--json` carries the same figures.
+- **Limit banners.** Settings ▸ Notifications ▸ *When a usage limit runs out or
+  comes back, and you're away* — off by default, and only while you're away.
+- **Provider status.** Settings ▸ Usage ▸ *Show when a provider is having an
+  outage* asks the public status pages of Anthropic, OpenAI, GitHub and Cursor
+  every five minutes and names the trouble in the usage report. Off by default;
+  it is a network call.
+- **The hand-off walk.** Pick **Continue in ▸** an agent on an open island and the
+  session's mascot walks over to the agent it is handing to — or to where its row
+  will appear — hands it a small folded note, and walks back, in about a second.
+  Only from that click; never from a link or a turn ending, and it takes no clicks
+  while it plays. With Reduce Motion the note just crossfades from one row to the
+  other.
+
+- **Keep Mac Awake, longer and kinder to work in progress.** The menu adds
+  **For 3 Hours**, **For 8 Hours** and **Other…**, which asks for hours and
+  minutes and remembers them for the cup's next click. A running countdown offers
+  **Add 1 Hour** beside Add 15 Minutes.
+- **Don't cut off working agents** (Settings ▸ Keep Awake, on by default): a timed
+  mode that reaches its end while an agent works holds on until it finishes, and
+  five minutes after — "Awake past 18:00 · 2 agents still working". A request
+  nobody answers holds it for half an hour at most.
+- **When a timed mode ends:** nothing, lock the screen, or sleep once the agents
+  are done and nobody is at the Mac.
+- **A reminder five minutes before the end**, only while an agent works, with
+  **Add 1 Hour** and **Let It Sleep** on the banner (Settings ▸ Notifications, off
+  by default).
+- **While the CPU is busy** (Settings ▸ Awake Triggers, off by default): holds the
+  Mac up once the processors stay above 60% for two minutes, and lets go after two
+  minutes below.
+
+### Changed
+
+- **Closed-lid mode on battery ends instead of pausing** once the battery falls
+  below the floor, so a closed Mac in a bag goes to sleep rather than waiting for a
+  charger. Elsewhere the battery still pauses Keep Awake as before.
+
+### Fixed
+
+- **The island's footer says what its buttons do.** Pointing at the stop button,
+  the cup, ⋯ or the gamepad now shows a short line in place of the usage meters
+  ("Stop every agent — resume by holding") and gives the meters back when the
+  pointer leaves. The tooltips were always there, but macOS draws tooltips only
+  for the active app, and AgentBar almost never is, so on the island they never
+  showed.
 - **Antigravity stays `thinking` while background tasks are running.** Both
   `AntigravityWatcher` and the Antigravity `Stop` hook now track active
   background task IDs in `transcript_full.jsonl` so intermediate model replies
@@ -17,6 +152,75 @@ All notable changes to AgentBar are documented here. This project follows
   a turn held open by them finishes as soon as they clear instead of decaying
   without a notification. Subagents are not tracked yet —
   thanks @Boompengp (#36).
+
+## 1.70.0 - 2026-12-19
+
+### Added
+
+- **Usage, sharper.** Every meter now carries a hairline where an even pace would
+  have you, so being ahead of your week is something you see. When a window is
+  well ahead of its clock the menu says so — "24% ahead of pace · runs out ~19:21"
+  — and under the leading window it says **who spent it**: "this 5h: parser 52% ·
+  api-gateway 21% · elsewhere 6%", split among the sessions that were working while
+  it rose. Claude's per-model weekly caps (Opus, Sonnet) and extra usage this month
+  join the block. Numbers that have stopped updating stay, faded and dated ("as of
+  16:47"), instead of passing for now. `agentbar usage` shows the same picture as
+  the menu, Claude included, from the app's `~/.agentbar/usage.json`.
+
+- **Stop.** The island's corner, where the gamepad was, is now a stop button, and
+  both menus have **Stop All Agents**; `agentbar stop` does the same from a terminal.
+  One click and every agent's next tool call is refused, in its own harness's words
+  (Claude Code, Codex, Copilot, Qwen, Gemini, Cursor, Antigravity, OpenCode), and the
+  shell commands already running under a command-line agent freeze where they are.
+  Nothing under an editor or a terminal app is touched; a cloud agent is named as
+  out of reach. The island turns into one line, "Stopped · 3 agents", its mascots
+  hold still, and **Hold to resume** lets everything go on: frozen commands continue
+  from where they were. Both acts are written to the decision ledger. Take a break
+  and the Office are under ⋯; the gamepad returns while a game is put aside.
+- **Tripwires**, all off until switched on, and none of them can approve anything.
+  A repository can carry `.agentbar/policy.yml`: paths no agent may write, commands
+  refused, commands always sent to you (`agentbar policy check` shows what it does;
+  an `allow` in it is ignored, because whoever wrote the repo is not you).
+  `agentbar tripwire loop 8` stops everyone when one command runs eight times in a
+  row; `agentbar tripwire burn 20` stops everyone past $20 an hour.
+  `agentbar canary arm` plants decoy AWS and SSH keys; one showing up in a tool's
+  output stops everyone. The stopped island says which wire fired, and every trip
+  is in the decision ledger.
+- **Rewind.** AgentBar now keeps points of every git project an agent works in: one
+  when a turn starts, and one just before a shell command that changes files in place
+  (`rm`, `mv`, `sed -i`, `git reset`, a package install, a `>` that overwrites). Going
+  back undoes what the agent did, **including what it did through the shell**, for
+  Claude Code, Codex, Copilot CLI, Qwen Code, Gemini CLI, Cursor and OpenCode alike.
+  Right-click a session ▸ **Rewind…**, or click the `↺ 2 min` beside its cost: the
+  points sit on one line, choosing one says exactly what going back would put back and
+  remove, and a held button does it. Your work as it was is saved first, so a rewind
+  can itself be undone. It also tells you what it cannot take back: a `git push`, a
+  request to a server, a database command, and other sessions whose work sits in the
+  same stretch. From the terminal: `agentbar rewind`, `agentbar rewind <id>`.
+- **What this turn changed.** The first row of the island shows `+320 −80` beside the
+  rewind line: what the session's current turn has changed so far.
+
+### Changed
+
+- When the island holds more than fits on screen, its rows now fade out at the
+  edge they run past, top or bottom, instead of being cut by a ruled line above
+  the footer. A panel that fits shows no fade at all.
+
+### How it works, briefly
+
+- Points live in `~/.agentbar/snapshots/`, one private git repository per project,
+  never inside your project's own `.git`, which AgentBar does not write. Files your
+  `.gitignore` ignores (`.env`, `node_modules`) are not kept. The folder is private
+  to you, left out of Time Machine, and points older than 14 days go; so does the
+  oldest half of a project that passes 2 GB.
+- The point before a risky command may hold that command for up to 300 ms; past that
+  it is skipped and the record says so. Measured: 61 ms on a 550-file repository,
+  95 ms at 10,000 files, 149 ms at 50,000.
+- Every shell command an agent runs is listed per project, with passwords, tokens
+  and keys replaced by a marker before anything is written.
+- `agentbar rewind off` stops it; `agentbar rewind --purge` deletes the points.
+- A rewind is written to the decision record as its own kind of row, sealed like the
+  rest, and counted as no decision.
 
 ## 1.69.0 - 2026-12-16
 
